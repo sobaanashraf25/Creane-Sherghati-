@@ -28,21 +28,24 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          validate-wrappers: false
+
       - name: Install dependencies
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
-      - name: Ensure Android project & Gradle wrapper exist
+      - name: Ensure Android project exists & sync Capacitor web bundle
         run: |
-          if [ ! -d "android" ]; then
+          if [ ! -f "android/settings.gradle" ]; then
+            rm -rf android
             npx cap add android
           fi
-          if [ ! -f "android/gradle/wrapper/gradle-wrapper.jar" ]; then
-            echo "Restoring missing gradle-wrapper.jar..."
-            (cd android && gradle wrapper --gradle-version 8.11.1)
-          fi
-
-      - name: Build production web bundle, sync Capacitor & generate school icons
-        run: npm run apk:sync
+          npm run build
+          npx cap sync android
+          npm run apk:icons
 
       - name: Decode release keystore (optional)
         env:
@@ -61,14 +64,19 @@ jobs:
           CREANE_KEY_ALIAS: ${{ secrets.CREANE_KEY_ALIAS }}
           CREANE_KEY_PASSWORD: ${{ secrets.CREANE_KEY_PASSWORD }}
         run: |
-          chmod +x android/gradlew
           cd android
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          gradle assembleRelease --no-daemon --stacktrace
 
       - name: Prepare & verify APK artifact
         run: |
           mkdir -p apk-output
-          cp android/app/build/outputs/apk/release/app-release.apk apk-output/Creane-School-Sherghati.apk
+          APK_PATH=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "No release APK found!"
+            ls -laR android/app/build/outputs/apk/ || true
+            exit 1
+          fi
+          cp "$APK_PATH" apk-output/Creane-School-Sherghati.apk
           ls -lh apk-output/Creane-School-Sherghati.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
