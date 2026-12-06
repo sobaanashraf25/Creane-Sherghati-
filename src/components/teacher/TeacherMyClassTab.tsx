@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Clock,
   MessageCircle,
   Send,
   Users,
@@ -14,11 +15,29 @@ import {
 import { buildWhatsAppHref } from '../../lib/pdfAndWhatsApp';
 import {
   normalizeClassKey,
+  TIMETABLE_DAYS,
+  type ClassRoutine,
   type LeaveRequest,
   type ParentQuery,
+  type TimetableDay,
   type UserAccount,
 } from '../../types/school';
 import { StatusBadge } from '../SharedUI';
+
+function getTodayTeacherDay(): TimetableDay {
+  try {
+    const wd = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+    }).format(new Date());
+    if ((TIMETABLE_DAYS as readonly string[]).includes(wd)) {
+      return wd as TimetableDay;
+    }
+  } catch {
+    // Fallback below
+  }
+  return 'Mon';
+}
 
 export function TeacherMyClassTab({
   teacher,
@@ -26,6 +45,7 @@ export function TeacherMyClassTab({
   students,
   leaves,
   queries,
+  routines = [],
   onNotify,
 }: {
   teacher: UserAccount;
@@ -33,10 +53,49 @@ export function TeacherMyClassTab({
   students: UserAccount[];
   leaves: LeaveRequest[];
   queries: ParentQuery[];
+  routines?: ClassRoutine[];
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const todayDay = useMemo(() => getTodayTeacherDay(), []);
+  const [scheduleDay, setScheduleDay] = useState<TimetableDay>(todayDay);
+
+  const myTeachingPeriods = useMemo(() => {
+    const teacherIdNorm = teacher.loginId.trim().toUpperCase();
+    const teacherNameNorm = teacher.fullName.trim().toLowerCase();
+    const items: Array<{
+      classSection: string;
+      periodNo: number;
+      time: string;
+      subject: string;
+    }> = [];
+
+    for (const r of routines) {
+      const hasWeekly = Boolean(
+        r.weeklySchedule &&
+          TIMETABLE_DAYS.some((d) => (r.weeklySchedule?.[d]?.length || 0) > 0)
+      );
+      const daySlots = hasWeekly ? r.weeklySchedule?.[scheduleDay] || [] : r.periods || [];
+      for (const slot of daySlots) {
+        const slotTid = (slot.teacherId || '').trim().toUpperCase();
+        const slotTname = (slot.teacherName || '').trim().toLowerCase();
+        const matchId = Boolean(slotTid) && slotTid === teacherIdNorm;
+        const matchName = Boolean(slotTname) && slotTname === teacherNameNorm;
+        if (matchId || matchName) {
+          items.push({
+            classSection: r.classSection,
+            periodNo: slot.periodNo,
+            time: slot.time,
+            subject: slot.subject,
+          });
+        }
+      }
+    }
+    return items.sort(
+      (a, b) => a.periodNo - b.periodNo || a.classSection.localeCompare(b.classSection)
+    );
+  }, [routines, scheduleDay, teacher.loginId, teacher.fullName]);
 
   const classKey = normalizeClassKey(activeClass);
   const classStudents = students.filter(
@@ -122,6 +181,74 @@ export function TeacherMyClassTab({
           </p>
         </div>
       </div>
+
+      {/* Live Teaching Schedule Card (Synced across all classes from Principal's Timetable Calendar) */}
+      <section className="card-soft p-5 space-y-3.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-[#4F46E5]" />
+            <div>
+              <h3 className="text-sm font-bold text-[#111827]">
+                {scheduleDay === todayDay
+                  ? `Today's Teaching Schedule (${scheduleDay})`
+                  : `${scheduleDay} Teaching Schedule`}
+              </h3>
+              <p className="text-[11px] text-[#6B7280]">
+                {myTeachingPeriods.length} period{myTeachingPeriods.length === 1 ? '' : 's'} assigned across all classes
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 bg-[#FAF9F6] p-1 rounded-xl border border-black/[0.06]">
+            {TIMETABLE_DAYS.map((day) => {
+              const active = scheduleDay === day;
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => setScheduleDay(day)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                    active
+                      ? 'bg-[#312E81] text-white'
+                      : 'text-[#6B7280] hover:text-[#111827]'
+                  }`}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {myTeachingPeriods.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-[#FAF9F6] text-center text-xs text-[#6B7280]">
+            No periods assigned to you for {scheduleDay} yet. Once the Principal schedules your periods in the Timetable Calendar, they will appear here automatically.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {myTeachingPeriods.map((item) => (
+              <div
+                key={`${item.classSection}_${item.periodNo}_${item.subject}`}
+                className="p-3.5 rounded-2xl bg-[#FAF9F6] border border-black/[0.05] flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-[#EEF2FF] text-[#4F46E5] font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums">
+                    P{item.periodNo}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#111827] truncate">{item.subject}</p>
+                    <p className="text-[11px] font-semibold text-[#4F46E5] truncate">
+                      Class {item.classSection}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[11px] font-bold text-[#6B7280] tabular-nums shrink-0">
+                  {item.time}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Pending Leaves */}
       {classLeaves.length > 0 && (

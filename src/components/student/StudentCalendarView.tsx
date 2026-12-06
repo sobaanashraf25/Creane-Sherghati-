@@ -114,6 +114,7 @@ export function StudentCalendarView({
   leaves,
   notices,
   classSection,
+  completedHomeworkIds = [],
   onOpenNotice,
   onOpenHomework,
   onApplyLeave,
@@ -124,10 +125,12 @@ export function StudentCalendarView({
   leaves: LeaveRequest[];
   notices: Notice[];
   classSection: string;
+  completedHomeworkIds?: string[];
   onOpenNotice: (notice: Notice) => void;
   onOpenHomework: (hw: Homework) => void;
   onApplyLeave: () => void;
 }) {
+  const completedSet = useMemo(() => new Set(completedHomeworkIds), [completedHomeworkIds]);
   const todayStr = useMemo(() => getTodayIST(), []);
   const initialDate = useMemo(
     () => parseYmd(todayStr) || { year: 2026, month: 3, day: 1 },
@@ -826,39 +829,58 @@ export function StudentCalendarView({
 
               {/* Homework Due (Interactive — Opens Full Attachment Sheet) */}
               {matchesFilter('HOMEWORK') &&
-                selectedDayData.homework.map((hw) => (
-                  <motion.button
-                    key={hw.id}
-                    type="button"
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => onOpenHomework(hw)}
-                    className="w-full text-left p-3.5 rounded-2xl bg-[#F0F9FF] hover:bg-[#E0F2FE]/80 border border-[#BAE6FD] flex items-start justify-between gap-3 transition-colors"
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-white text-[#0284C7] flex items-center justify-center shrink-0 shadow-2xs">
-                        <BookOpen className="w-4 h-4" />
+                selectedDayData.homework.map((hw) => {
+                  const isDone = completedSet.has(hw.id);
+                  return (
+                    <motion.button
+                      key={hw.id}
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => onOpenHomework(hw)}
+                      className={`w-full text-left p-3.5 rounded-2xl border flex items-start justify-between gap-3 transition-colors ${
+                        isDone
+                          ? 'bg-[#ECF7ED]/70 hover:bg-[#ECF7ED] border-[#BBF7D0]'
+                          : 'bg-[#F0F9FF] hover:bg-[#E0F2FE]/80 border-[#BAE6FD]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-2xs ${
+                            isDone ? 'text-[#52A656]' : 'text-[#0284C7]'
+                          }`}
+                        >
+                          {isDone ? <CheckCircle2 className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p
+                            className={`text-[11px] font-bold ${
+                              isDone ? 'text-[#3D8B41]' : 'text-[#0369A1]'
+                            }`}
+                          >
+                            {isDone ? 'Completed' : 'Homework Due'} · {hw.subject}
+                          </p>
+                          <p
+                            className={`text-xs font-extrabold truncate mt-0.5 ${
+                              isDone ? 'text-[#4B5563] line-through' : 'text-[#111827]'
+                            }`}
+                          >
+                            {hw.title}
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] line-clamp-2 mt-0.5">
+                            {hw.description}
+                          </p>
+                          {hw.attachmentUrl && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0284C7] mt-1">
+                              <Paperclip className="w-3 h-3" />
+                              <span>{hw.attachmentName || 'View Attachment'}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-bold text-[#0369A1]">
-                          Homework Due · {hw.subject}
-                        </p>
-                        <p className="text-xs font-extrabold text-[#111827] truncate mt-0.5">
-                          {hw.title}
-                        </p>
-                        <p className="text-[11px] text-[#4B5563] line-clamp-2 mt-0.5">
-                          {hw.description}
-                        </p>
-                        {hw.attachmentUrl && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0284C7] mt-1">
-                            <Paperclip className="w-3 h-3" />
-                            <span>{hw.attachmentName || 'View Attachment'}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-bold text-[#0284C7] shrink-0">Open →</span>
-                  </motion.button>
-                ))}
+                      <span className="text-[11px] font-bold text-[#0284C7] shrink-0">Open →</span>
+                    </motion.button>
+                  );
+                })}
 
               {/* School Notices (Interactive — Opens Full Notice Sheet & Marks Read) */}
               {matchesFilter('NOTICE') &&

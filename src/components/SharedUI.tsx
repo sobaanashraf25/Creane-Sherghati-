@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -8,6 +8,8 @@ import {
   ExternalLink,
   Send,
   ShieldAlert,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { buildWhatsAppHref, buildWhatsAppLoginSlip } from '../lib/pdfAndWhatsApp';
@@ -144,6 +146,72 @@ export function GoogleSignInButton({
       </svg>
       <span>{label}</span>
     </button>
+  );
+}
+
+// --- Clean Offline / Back-Online Network Status Pill ---
+export function NetworkStatusBanner() {
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const [showBackOnline, setShowBackOnline] = useState(false);
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const handleOffline = () => {
+      if (timer) window.clearTimeout(timer);
+      setShowBackOnline(false);
+      setIsOnline(false);
+    };
+    const handleOnline = () => {
+      setIsOnline(true);
+      setShowBackOnline(true);
+      timer = window.setTimeout(() => setShowBackOnline(false), 2600);
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
+
+  const visible = !isOnline || showBackOnline;
+
+  return (
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          initial={{ opacity: 0, y: -24 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -24 }}
+          transition={{ duration: 0.2 }}
+          className="fixed top-3 inset-x-0 z-50 flex justify-center px-4 pointer-events-none safe-top no-print"
+        >
+          <div
+            className={`px-4 py-2 rounded-full shadow-lg text-xs font-bold inline-flex items-center gap-2 ${
+              !isOnline
+                ? 'bg-[#FEF3C7] text-[#92400E] border border-[#F59E0B]/40'
+                : 'bg-[#ECFDF5] text-[#065F46] border border-[#10B981]/40'
+            }`}
+          >
+            {!isOnline ? (
+              <>
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Offline — viewing cached school data</span>
+              </>
+            ) : (
+              <>
+                <Wifi className="w-3.5 h-3.5 shrink-0" />
+                <span>Back online</span>
+              </>
+            )}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

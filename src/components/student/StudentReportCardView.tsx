@@ -6,10 +6,12 @@ import {
   Clock,
   Download,
   FileCheck2,
+  Loader2,
   Printer,
   Sparkles,
 } from 'lucide-react';
 import { generateReportCardPdf } from '../../lib/pdfAndWhatsApp';
+import { isNativeCapacitor } from '../../lib/platform';
 import {
   SCHOOL_CODE,
   SCHOOL_NAME,
@@ -73,12 +75,22 @@ export function StudentReportCardView({
     (pct >= 90 ? 'A+' : pct >= 80 ? 'A' : pct >= 70 ? 'B+' : pct >= 60 ? 'B' : pct >= 45 ? 'C' : pct >= 33 ? 'D' : 'E');
   const passed = subjects.every((s) => s.score >= 33) && pct >= 33;
 
-  const handleDownloadPdf = () => {
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
     try {
-      generateReportCardPdf(student, activeMark, isOfficial);
-      onNotify('success', `Report Card PDF generated for ${activeMark.term}.`);
+      const outcome = await generateReportCardPdf(student, activeMark, isOfficial);
+      onNotify(
+        'success',
+        outcome === 'downloaded'
+          ? `Report Card PDF downloaded for ${activeMark.term}.`
+          : `Report Card PDF ready to save/open for ${activeMark.term}.`
+      );
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to generate PDF.');
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -247,25 +259,32 @@ export function StudentReportCardView({
           </div>
 
           {/* Actions */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 no-print">
+          <div className={`grid grid-cols-1 ${isNativeCapacitor() ? '' : 'sm:grid-cols-2'} gap-2.5 pt-2 no-print`}>
             <motion.button
               type="button"
+              disabled={downloadingPdf}
               whileTap={{ scale: 0.98 }}
-              onClick={handleDownloadPdf}
-              className="h-11 rounded-full bg-[#52A656] hover:bg-[#46944A] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm"
+              onClick={() => void handleDownloadPdf()}
+              className="h-11 rounded-full bg-[#52A656] hover:bg-[#46944A] text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-sm disabled:opacity-60"
             >
-              <Download className="w-4 h-4" />
-              <span>Download Report Card PDF</span>
+              {downloadingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              <span>{downloadingPdf ? 'Preparing PDF…' : 'Download / Save Report Card PDF'}</span>
             </motion.button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.98 }}
-              onClick={() => window.print()}
-              className="h-11 rounded-full bg-white border border-[#52A656] text-[#52A656] hover:bg-[#ECF7ED] text-xs font-bold inline-flex items-center justify-center gap-2"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Report Card</span>
-            </motion.button>
+            {!isNativeCapacitor() && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => window.print()}
+                className="h-11 rounded-full bg-white border border-[#52A656] text-[#52A656] hover:bg-[#ECF7ED] text-xs font-bold inline-flex items-center justify-center gap-2"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Report Card</span>
+              </motion.button>
+            )}
           </div>
         </div>
       </div>

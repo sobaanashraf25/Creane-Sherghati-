@@ -1,3 +1,4 @@
+import { saveOrShareFileBlob } from './platform';
 import {
   getIsolatedClassTabs,
   maskAadhaar,
@@ -81,28 +82,22 @@ function escapeCsvCell(val: unknown): string {
 }
 
 /**
- * Triggers a clean, formula-safe RFC-4180 CSV download on mobile and desktop browsers.
+ * Triggers a clean, formula-safe RFC-4180 CSV download on Web browsers and Android APK.
  */
-export function downloadClassSheetCsv(
+export async function downloadClassSheetCsv(
   filename: string,
   headers: string[],
   rows: (string | number)[][]
-): void {
+): Promise<'shared' | 'saved' | 'downloaded'> {
   const safeFilename = filename.replace(/[^a-zA-Z0-9._\-]/g, '_');
+  const finalName = safeFilename.endsWith('.csv') ? safeFilename : `${safeFilename}.csv`;
   const csvLines = [
     headers.map(escapeCsvCell).join(','),
     ...rows.map((row) => row.map(escapeCsvCell).join(',')),
   ];
   const csvContent = `\uFEFF${csvLines.join('\r\n')}`;
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = safeFilename.endsWith('.csv') ? safeFilename : `${safeFilename}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return saveOrShareFileBlob(blob, finalName, finalName, 'Creane School Class Sheet CSV');
 }
 
 /**

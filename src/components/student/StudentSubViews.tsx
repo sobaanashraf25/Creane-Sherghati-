@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   BookOpen,
   CalendarCheck,
+  Check,
   CheckCircle2,
   ClipboardList,
   Clock,
+  Coffee,
   Download,
   FileText,
+  Loader2,
   Megaphone,
   Paperclip,
   Pin,
@@ -17,20 +20,26 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { generateFeeReceiptPdf, isNoticeExpired } from '../../lib/pdfAndWhatsApp';
-import { isImageAttachment, isPdfAttachment } from '../../lib/platform';
+import {
+  generateFeeReceiptPdf,
+  generateStudentIdCardPdf,
+  isNoticeExpired,
+} from '../../lib/pdfAndWhatsApp';
+import { isImageAttachment, isNativeCapacitor, isPdfAttachment } from '../../lib/platform';
 import { SCHOOL_LOGO_SRC } from '../../lib/schoolBrand';
 import {
   SCHOOL_CODE,
   SCHOOL_NAME,
   SCHOOL_SESSION,
   SUBJECT_LIST,
+  TIMETABLE_DAYS,
   type AttendanceRecord,
   type ClassRoutine,
   type FeeRecord,
   type Homework,
   type LeaveRequest,
   type Notice,
+  type TimetableDay,
   type UserAccount,
 } from '../../types/school';
 
@@ -39,14 +48,34 @@ export function StudentFeeView({
   fees,
   upiVpa,
   onOpenPayFee,
+  onNotify,
 }: {
   fees: FeeRecord[];
   upiVpa: string;
   onOpenPayFee: (fee: FeeRecord) => void;
+  onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
+  const [downloadingFeeId, setDownloadingFeeId] = useState<string | null>(null);
   const pending = fees.filter((f) => f.status === 'PENDING');
   const paid = fees.filter((f) => f.status === 'PAID');
   const totalDue = pending.reduce((sum, f) => sum + (Number(f.amount) || 0), 0);
+
+  const handleDownloadReceipt = async (fee: FeeRecord) => {
+    setDownloadingFeeId(fee.id);
+    try {
+      const outcome = await generateFeeReceiptPdf(fee, upiVpa);
+      onNotify?.(
+        'success',
+        outcome === 'downloaded'
+          ? `Fee receipt downloaded for ${fee.term}.`
+          : `Fee receipt ready to save/open for ${fee.term}.`
+      );
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : 'Unable to generate receipt PDF.');
+    } finally {
+      setDownloadingFeeId(null);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -115,11 +144,16 @@ export function StudentFeeView({
               </div>
               <button
                 type="button"
-                onClick={() => generateFeeReceiptPdf(fee, upiVpa)}
-                className="px-3.5 py-2 rounded-full border border-[#52A656] text-[#52A656] hover:bg-[#ECF7ED] text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                disabled={downloadingFeeId === fee.id}
+                onClick={() => void handleDownloadReceipt(fee)}
+                className="px-3.5 py-2 rounded-full border border-[#52A656] text-[#52A656] hover:bg-[#ECF7ED] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Receipt</span>
+                {downloadingFeeId === fee.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>{downloadingFeeId === fee.id ? 'Saving…' : 'Receipt'}</span>
               </button>
             </div>
           ))
@@ -430,23 +464,36 @@ export function StudentAnnouncementsView({
   );
 }
 
-// 3. ASSIGNMENTS / HOMEWORK VIEW (Expandable cards with PDF & Image Preview/Download)
+// 3. ASSIGNMENTS / HOMEWORK VIEW (Completion Tracker + Expandable cards with PDF & Image Access)
 export function StudentAssignmentsView({
   homework,
   teachers,
   classSection,
+  completedHomeworkIds = [],
+  onToggleHomeworkDone,
   onOpenHomework,
 }: {
   homework: Homework[];
   teachers: UserAccount[];
   classSection: string;
+  completedHomeworkIds?: string[];
+  onToggleHomeworkDone?: (hwId: string) => void;
   onOpenHomework: (hw: Homework) => void;
 }) {
   const [subject, setSubject] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'DONE'>('ALL');
   const subjects = useMemo(() => {
     const unique = Array.from(new Set(homework.map((h) => h.subject)));
     return ['ALL', ...unique];
   }, [homework]);
+
+  const completedSet = useMemo(() => new Set(completedHomeworkIds), [completedHomeworkIds]);
+  const completedCount = useMemo(
+    () => homework.filter((h) => completedSet.has(h.id)).length,
+    [homework, completedSet]
+  );
+  const completionPct =
+    homework.length > 0 ? Math.round((completedCount / homework.length) * 100) : 0;
 
   const teacherPhotoMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -459,13 +506,63 @@ export function StudentAssignmentsView({
     return map;
   }, [teachers]);
 
-  const filtered = useMemo(
-    () => (subject === 'ALL' ? homework : homework.filter((h) => h.subject === subject)),
-    [homework, subject]
-  );
+  const filtered = useMemo(() => {
+    return homework.filter((h) => {
+      if (subject !== 'ALL' && h.subject !== subject) return false;
+      const done = completedSet.has(h.id);
+      if (statusFilter === 'PENDING' && done) return false;
+      if (statusFilter === 'DONE' && !done) return false;
+      return true;
+    });
+  }, [homework, subject, statusFilter, completedSet]);
 
   return (
     <div className="space-y-4">
+      {/* Homework Completion Progress Strip */}
+      {homework.length > 0 && (
+        <div className="ecare-card p-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-extrabold text-[#111827]">Homework Progress</p>
+              <p className="text-[11px] text-[#6B7280] tabular-nums">
+                {completedCount} of {homework.length} task{homework.length === 1 ? '' : 's'} completed
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-[#ECF7ED] text-[#3D8B41] text-xs font-extrabold tabular-nums">
+              {completionPct}%
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-[#F1F3F5] overflow-hidden">
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${completionPct}%` }}
+              transition={{ duration: 0.45, ease: 'easeOut' }}
+              className="h-full rounded-full bg-[#52A656]"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 pt-0.5">
+            {([
+              { key: 'ALL', label: `All (${homework.length})` },
+              { key: 'PENDING', label: `Pending (${homework.length - completedCount})` },
+              { key: 'DONE', label: `Completed (${completedCount})` },
+            ] as const).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setStatusFilter(tab.key)}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors ${
+                  statusFilter === tab.key
+                    ? 'bg-[#111827] text-white'
+                    : 'bg-[#F5F6F8] text-[#4B5563] hover:text-[#111827]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {subjects.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {subjects.map((sub) => (
@@ -488,9 +585,17 @@ export function StudentAssignmentsView({
       {filtered.length === 0 ? (
         <div className="ecare-card p-8 text-center space-y-2">
           <ClipboardList className="w-8 h-8 text-[#52A656] mx-auto" />
-          <p className="text-sm font-bold text-[#111827]">No Assignments Posted</p>
+          <p className="text-sm font-bold text-[#111827]">
+            {homework.length === 0
+              ? 'No Assignments Posted'
+              : statusFilter === 'PENDING'
+              ? 'All Homework Completed!'
+              : 'No Matching Assignments'}
+          </p>
           <p className="text-xs text-[#6B7280]">
-            Homework assigned to Class {classSection || '—'} will show up here.
+            {homework.length === 0
+              ? `Homework assigned to Class ${classSection || '—'} will show up here.`
+              : 'Switch filters above to view other tasks.'}
           </p>
         </div>
       ) : (
@@ -498,29 +603,53 @@ export function StudentAssignmentsView({
           {filtered.map((hw, idx) => {
             const hasImage = isImageAttachment(hw.attachmentUrl, hw.attachmentName, hw.attachmentType);
             const hasPdf = isPdfAttachment(hw.attachmentUrl, hw.attachmentName, hw.attachmentType);
+            const isDone = completedSet.has(hw.id);
             const teacherPhoto =
               teacherPhotoMap.get((hw.teacherId || '').trim().toUpperCase()) ||
               teacherPhotoMap.get((hw.teacherName || '').trim().toLowerCase());
             return (
-              <motion.button
+              <motion.div
                 key={hw.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: Math.min(idx * 0.035, 0.25), duration: 0.22 }}
-                whileTap={{ scale: 0.985 }}
+                whileTap={{ scale: 0.99 }}
                 onClick={() => onOpenHomework(hw)}
-                className="ecare-card p-5 space-y-3 w-full text-left hover:border-[#52A656]/40 transition-colors"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenHomework(hw);
+                  }
+                }}
+                className={`ecare-card p-5 space-y-3 w-full text-left cursor-pointer hover:border-[#52A656]/40 transition-colors ${
+                  isDone ? 'border-[#52A656]/30 bg-[#FAFDFA]' : ''
+                }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#E0F2FE] text-[#0284C7] text-[11px] font-bold">
-                    {hw.subject}
-                  </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#E0F2FE] text-[#0284C7] text-[11px] font-bold">
+                      {hw.subject}
+                    </span>
+                    {isDone && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECF7ED] text-[#3D8B41] text-[10px] font-extrabold">
+                        <Check className="w-3 h-3" />
+                        Done
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[11px] font-bold text-[#E11D48] tabular-nums">
                     Due: {hw.dueDate}
                   </span>
                 </div>
-                <h3 className="text-sm font-extrabold text-[#111827]">{hw.title}</h3>
+                <h3
+                  className={`text-sm font-extrabold ${
+                    isDone ? 'text-[#4B5563] line-through' : 'text-[#111827]'
+                  }`}
+                >
+                  {hw.title}
+                </h3>
                 <p className="text-xs text-[#4B5563] line-clamp-3 whitespace-pre-line leading-relaxed">
                   {hw.description}
                 </p>
@@ -558,15 +687,31 @@ export function StudentAssignmentsView({
                     {hw.attachmentUrl && (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECF7ED] text-[#3D8B41] text-[11px] font-bold">
                         <Paperclip className="w-3 h-3" />
-                        <span className="truncate max-w-[140px]">
-                          {hasPdf ? 'PDF Attached' : hasImage ? 'Image Attached' : hw.attachmentName || 'File Attached'}
+                        <span className="truncate max-w-[120px]">
+                          {hasPdf ? 'PDF' : hasImage ? 'Image' : hw.attachmentName || 'File'}
                         </span>
                       </span>
                     )}
-                    <span className="text-[11px] font-bold text-[#52A656]">Expand →</span>
+                    {onToggleHomeworkDone && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleHomeworkDone(hw.id);
+                        }}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors ${
+                          isDone
+                            ? 'bg-[#52A656] text-white'
+                            : 'bg-[#F5F6F8] hover:bg-[#ECF7ED] text-[#374151] hover:text-[#3D8B41]'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isDone ? 'Completed' : 'Mark Done'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-              </motion.button>
+              </motion.div>
             );
           })}
         </div>
@@ -762,7 +907,22 @@ export function StudentTeachersView({
   );
 }
 
-// 6. TIMETABLE VIEW
+// 6. TIMETABLE VIEW (Interactive Mon–Sat Calendar Schedule)
+function getTodayTimetableDay(): TimetableDay {
+  try {
+    const wd = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+    }).format(new Date());
+    if ((TIMETABLE_DAYS as readonly string[]).includes(wd)) {
+      return wd as TimetableDay;
+    }
+  } catch {
+    // Fallback below
+  }
+  return 'Mon';
+}
+
 export function StudentTimetableView({
   routine,
   classSection,
@@ -770,40 +930,125 @@ export function StudentTimetableView({
   routine?: ClassRoutine;
   classSection: string;
 }) {
-  if (!routine || !routine.periods || routine.periods.length === 0) {
+  const todayDay = useMemo(() => getTodayTimetableDay(), []);
+  const [selectedDay, setSelectedDay] = useState<TimetableDay>(todayDay);
+
+  const hasWeekly = Boolean(
+    routine?.weeklySchedule &&
+      TIMETABLE_DAYS.some((d) => (routine.weeklySchedule?.[d]?.length || 0) > 0)
+  );
+
+  const hasAnyPeriods =
+    hasWeekly || Boolean(routine?.periods && routine.periods.length > 0);
+
+  if (!routine || !hasAnyPeriods) {
     return (
       <div className="ecare-card p-8 text-center space-y-2">
         <Clock className="w-8 h-8 text-[#52A656] mx-auto" />
         <p className="text-sm font-bold text-[#111827]">Timetable Not Published Yet</p>
         <p className="text-xs text-[#6B7280]">
-          The daily period schedule for Class {classSection || '—'} will appear here once posted.
+          The weekly schedule for Class {classSection || '—'} will appear here once posted by the Principal.
         </p>
       </div>
     );
   }
 
+  const dayPeriods = hasWeekly
+    ? routine.weeklySchedule?.[selectedDay] || []
+    : routine.periods || [];
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {routine.classTeacherName && (
         <div className="ecare-card p-4 flex items-center justify-between">
           <span className="text-xs font-semibold text-[#6B7280]">Class Teacher</span>
           <span className="text-xs font-extrabold text-[#52A656]">{routine.classTeacherName}</span>
         </div>
       )}
-      {routine.periods.map((p) => (
-        <div key={p.periodNo} className="ecare-card p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#ECF7ED] text-[#52A656] font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums">
-              P{p.periodNo}
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-[#111827] truncate">{p.subject}</p>
-              <p className="text-xs text-[#6B7280] truncate">{p.teacherName}</p>
+
+      {/* Mon–Sat Calendar Day Switcher */}
+      <div className="ecare-card p-1.5 grid grid-cols-6 gap-1">
+        {TIMETABLE_DAYS.map((day) => {
+          const active = selectedDay === day;
+          const isToday = day === todayDay;
+          return (
+            <button
+              key={day}
+              type="button"
+              onClick={() => setSelectedDay(day)}
+              className={`relative py-2 rounded-xl text-xs font-extrabold transition-colors flex flex-col items-center justify-center ${
+                active ? 'text-white' : 'text-[#4B5563] hover:text-[#111827]'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="student-timetable-day-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-[#52A656] shadow-xs"
+                />
+              )}
+              <span className="relative z-10">{day}</span>
+              {isToday && (
+                <span
+                  className={`relative z-10 w-1 h-1 rounded-full mt-0.5 ${
+                    active ? 'bg-white' : 'bg-[#52A656]'
+                  }`}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Selected Day Schedule */}
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={selectedDay}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-2.5"
+        >
+          {dayPeriods.length === 0 ? (
+            <div className="ecare-card p-6 text-center text-xs text-[#6B7280]">
+              No periods scheduled for {selectedDay}.
             </div>
-          </div>
-          <span className="text-xs font-bold text-[#374151] tabular-nums shrink-0">{p.time}</span>
-        </div>
-      ))}
+          ) : (
+            dayPeriods.map((p, idx) => {
+              const showRecessBefore =
+                p.periodNo === 4 && (idx === 0 || dayPeriods[idx - 1].periodNo < 4);
+              return (
+                <React.Fragment key={`${selectedDay}_${p.periodNo}`}>
+                  {showRecessBefore && (
+                    <div className="px-4 py-2.5 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A]/70 flex items-center justify-between text-xs font-bold text-[#92400E]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Coffee className="w-3.5 h-3.5" />
+                        <span>Recess / Lunch Break</span>
+                      </span>
+                      <span className="tabular-nums text-[11px]">10:15 - 10:35</span>
+                    </div>
+                  )}
+                  <div className="ecare-card p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-10 h-10 rounded-xl bg-[#ECF7ED] text-[#52A656] font-extrabold text-xs flex items-center justify-center shrink-0 tabular-nums">
+                        P{p.periodNo}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-extrabold text-[#111827] truncate">{p.subject}</p>
+                        <p className="text-xs text-[#6B7280] truncate">{p.teacherName}</p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-bold text-[#374151] tabular-nums shrink-0">
+                      {p.time}
+                    </span>
+                  </div>
+                </React.Fragment>
+              );
+            })
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
@@ -856,8 +1101,16 @@ export function StudentSyllabusView({
   );
 }
 
-// 9. DIGITAL STUDENT ID CARD VIEW (Official Logo + Admin-Uploaded Portrait + Auto-Generated QR)
-export function StudentIdCardView({ student }: { student: UserAccount }) {
+// 9. DIGITAL STUDENT ID CARD VIEW (Official Logo + Admin-Uploaded Portrait + Auto-Generated QR + PDF Download)
+export function StudentIdCardView({
+  student,
+  onNotify,
+}: {
+  student: UserAccount;
+  onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
+}) {
+  const [downloadingId, setDownloadingId] = useState(false);
+
   const initials = student.fullName
     .split(/\s+/)
     .map((w) => w[0])
@@ -872,6 +1125,23 @@ export function StudentIdCardView({ student }: { student: UserAccount }) {
     classSection: student.classSection || '',
     session: SCHOOL_SESSION,
   });
+
+  const handleDownloadIdPdf = async () => {
+    setDownloadingId(true);
+    try {
+      const outcome = await generateStudentIdCardPdf(student);
+      onNotify?.(
+        'success',
+        outcome === 'downloaded'
+          ? 'Digital ID Card PDF downloaded.'
+          : 'Digital ID Card PDF ready to save or share.'
+      );
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : 'Unable to generate ID Card PDF.');
+    } finally {
+      setDownloadingId(false);
+    }
+  };
 
   return (
     <div className="max-w-sm mx-auto space-y-4">
@@ -974,14 +1244,33 @@ export function StudentIdCardView({ student }: { student: UserAccount }) {
         </div>
       </motion.div>
 
-      <button
-        type="button"
-        onClick={() => window.print()}
-        className="w-full h-11 rounded-full bg-[#52A656] hover:bg-[#46944A] text-white text-xs font-bold inline-flex items-center justify-center gap-2 no-print transition-colors"
-      >
-        <Printer className="w-4 h-4" />
-        <span>Print Digital ID Card</span>
-      </button>
+      <div className="space-y-2 no-print">
+        <motion.button
+          type="button"
+          disabled={downloadingId}
+          whileTap={{ scale: 0.98 }}
+          onClick={() => void handleDownloadIdPdf()}
+          className="w-full h-11 rounded-full bg-[#52A656] hover:bg-[#46944A] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-60"
+        >
+          {downloadingId ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Download className="w-4 h-4" />
+          )}
+          <span>{downloadingId ? 'Preparing ID Card PDF…' : 'Download / Save ID Card PDF'}</span>
+        </motion.button>
+
+        {!isNativeCapacitor() && (
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="w-full h-10 rounded-full bg-white border border-[#52A656] text-[#52A656] hover:bg-[#ECF7ED] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Digital ID Card</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }

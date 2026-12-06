@@ -27,8 +27,9 @@ export async function syncNativeStatusBar(theme: 'login' | 'student' | 'staff'):
 
 /**
  * Installs a native Android hardware back-button handler:
- * 1. Dispatches a cancellable `creane:android-back` event so active portals can close modals/sub-views.
- * 2. Otherwise requires a double-press within 2 seconds on the root screen before minimizing/exiting.
+ * 1. Dispatches a cancellable `creane:android-back` event so active portals close open sheets/drawers or return to Home.
+ * 2. Never uses `window.history.back()` to pop a logged-in portal back to the Login screen.
+ * 3. On the root Home/Login screen, requires a double-press within 2 seconds to minimize the app cleanly.
  */
 export function registerNativeBackHandler(
   onPromptExit: () => void
@@ -41,21 +42,18 @@ export function registerNativeBackHandler(
   let removed = false;
   let listenerHandle: { remove: () => Promise<void> } | null = null;
 
-  void CapApp.addListener('backButton', ({ canGoBack }) => {
-    // Allow active portal (drawer, sheet, sub-view) to consume the back gesture first
+  void CapApp.addListener('backButton', () => {
+    // Allow active portal (drawer, sheet, sub-view, or secondary tab) to consume Back first
     const evt = new CustomEvent('creane:android-back', { cancelable: true });
     window.dispatchEvent(evt);
     if (evt.defaultPrevented) {
       return;
     }
 
-    if (canGoBack && window.location.pathname !== '/') {
-      window.history.back();
-      return;
-    }
-
+    // Already on root screen: double-tap Back within 2s minimizes cleanly without killing session
     const now = Date.now();
     if (now - lastBackPress < 2000) {
+      lastBackPress = 0;
       void CapApp.minimizeApp();
     } else {
       lastBackPress = now;

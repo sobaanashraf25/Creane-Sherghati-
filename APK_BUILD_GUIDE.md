@@ -1,36 +1,31 @@
 # Creane School, Sherghati — Real Android APK Guide
 
-The native Capacitor Android project (`android/`) is already configured, synced with the production web bundle, styled with the official **Creane School, Sherghati** launcher icon & splash screen, and hardened with Android 11–15 intents for **UPI Fee Payments**, **WhatsApp**, **PDF Report Cards**, native Status Bar colors, and Android Back Button handling.
-
-Because the AI Studio preview environment does not include Java JDK or the Android SDK, you can compile the real installable `.apk` binary using either method below (no fake or wrapper APK):
+The native Capacitor Android project (`android/`) is configured with the official **Creane School, Sherghati** launcher icon and splash screen, native status bar colors, Android hardware back-button handling, persistent auto-login across app restarts, and Android 11–15 intents for **UPI Fee Payments**, **WhatsApp**, and **PDF Report Cards**.
 
 ---
 
-## Option 1: Build the Real APK in 2 Minutes via GitHub (No Android Studio Needed)
+## Build & Download the Real APK via GitHub Actions
 
-1. Export/push this project to a GitHub repository (using AI Studio's **Export to GitHub** button or `git push`).
-2. Open your repository on GitHub and click the **Actions** tab.
-3. Click **Build Creane School Android APK** → **Run workflow** (it also runs automatically on every push to `main`).
-4. Wait ~2 minutes for the build to turn green, then scroll down to **Artifacts** and download **`Creane-School-Sherghati-APK`**.
-5. Unzip and transfer **`Creane-School-Sherghati.apk`** to any Android phone and tap to install!
-
-*(Optional for Play Store / long-term signing: add GitHub Repository Secrets `CREANE_KEYSTORE_BASE64`, `CREANE_KEYSTORE_PASSWORD`, `CREANE_KEY_ALIAS`, and `CREANE_KEY_PASSWORD` — otherwise the workflow automatically signs a directly installable APK.)*
+1. Push/export this project to your GitHub repository.
+2. Open **Actions** → **Build Creane School Android APK**.
+3. Once the run turns green, scroll down to **Artifacts** and download **`Creane-School-Sherghati-APK`**.
+4. Unzip and install **`Creane-School-Sherghati.apk`** on Android. *(Note: Uninstall any earlier debug-signed test copy first before installing the newly release-signed APK.)*
 
 ---
 
-## Option 2: Build Locally on Your Laptop / Android Studio
+## About Google Play Protect & Permanent Release Signing
 
-1. Install **Node.js 22**, **Java JDK 21**, and **Android Studio** (Android SDK 35).
-2. Run:
-   ```bash
-   npm install
-   bash scripts/build-apk.sh
-   ```
-3. Your installable APK is output at:
-   `apk-output/Creane-School-Sherghati.apk`
-
----
-
-## Preview APK Behavior Right Now in Browser
-
-Append `?mode=apk` to your preview URL to test APK-only protections (including strict `/admin` blocking inside the Android app).
+- **Removed Debug Certificate Flag:** The APK is now compiled with `debuggable false` and signed with a proper RSA-2048 release certificate (`CN=Creane School, O=Creane School Sherghati, L=Sherghati, ST=Bihar, C=IN`, v1/v2/v3 signatures) instead of Android’s `CN=Android Debug` key.
+- **Keep One Permanent Keystore (Recommended):** To let future APK updates install cleanly over older versions AND build long-term trust with Google Play Protect, generate one permanent keystore once on your computer:
+  ```bash
+  keytool -genkeypair -v -keystore creane-release.jks -storetype PKCS12 \
+    -alias creane-school-release -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Creane School, OU=Administration, O=Creane School Sherghati, L=Sherghati, ST=Bihar, C=IN"
+  base64 -w 0 creane-release.jks
+  ```
+  Add these 4 GitHub Repository Secrets (`Settings → Secrets and variables → Actions`):
+  - `CREANE_KEYSTORE_BASE64` (base64 output of `creane-release.jks`)
+  - `CREANE_KEYSTORE_PASSWORD`
+  - `CREANE_KEY_ALIAS` (`creane-school-release`)
+  - `CREANE_KEY_PASSWORD`
+- **Eliminating the Play Protect Prompt Completely:** Google Play Protect automatically displays a one-time *"Scan app"* check for any APK sideloaded outside the Google Play Store. To remove that prompt across all parents’ phones permanently, publish the signed `.aab` / `.apk` on Google Play Console (or submit the release-signed APK to Google Play Protect Developer Appeal).

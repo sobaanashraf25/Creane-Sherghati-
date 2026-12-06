@@ -648,8 +648,13 @@ export function AttachmentPreviewCard({
     }
     setDownloading(true);
     try {
-      await downloadAttachmentFile(safeUrl, name);
-      onNotify?.('success', `Downloaded ${name || 'attachment'}.`);
+      const outcome = await downloadAttachmentFile(safeUrl, name);
+      onNotify?.(
+        'success',
+        outcome === 'downloaded'
+          ? `Downloaded ${name || 'attachment'}.`
+          : `Ready to save or open ${name || 'attachment'}.`
+      );
     } catch {
       onNotify?.('error', 'Unable to download attachment.');
     } finally {
@@ -904,11 +909,15 @@ export function NoticeDetailSheet({
 export function HomeworkDetailSheet({
   homework,
   teacherPhotoUrl,
+  isCompleted = false,
+  onToggleComplete,
   onClose,
   onNotify,
 }: {
   homework: Homework | null;
   teacherPhotoUrl?: string;
+  isCompleted?: boolean;
+  onToggleComplete?: (hwId: string) => void;
   onClose: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
@@ -1016,6 +1025,22 @@ export function HomeworkDetailSheet({
                 <div className="p-3.5 rounded-2xl bg-[#F9FAFB] border border-black/[0.05] text-xs text-[#6B7280]">
                   No PDF or image attached to this homework.
                 </div>
+              )}
+
+              {onToggleComplete && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.98 }}
+                  onClick={() => onToggleComplete(homework.id)}
+                  className={`w-full h-11 rounded-full text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                    isCompleted
+                      ? 'bg-[#ECF7ED] text-[#3D8B41] border border-[#52A656]/40 hover:bg-[#DCFCE7]'
+                      : 'bg-[#52A656] hover:bg-[#46944A] text-white shadow-xs'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isCompleted ? 'Marked as Completed ✓ (Tap to Undo)' : 'Mark Homework as Completed'}</span>
+                </motion.button>
               )}
             </div>
           </motion.div>

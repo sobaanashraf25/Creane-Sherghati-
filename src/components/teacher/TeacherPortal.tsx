@@ -11,6 +11,7 @@ import {
   recordClassSheetSync,
   subscribeAcademicSettings,
   subscribeAttendance,
+  subscribeClassRoutines,
   subscribeClassSheets,
   subscribeExamMarks,
   subscribeHomework,
@@ -29,6 +30,7 @@ import {
   normalizeClassKey,
   type AcademicSettings,
   type AttendanceRecord,
+  type ClassRoutine,
   type ClassSheetConfig,
   type ExamMark,
   type Homework,
@@ -69,6 +71,7 @@ export function TeacherPortal({
   const [notices, setNotices] = useState<Notice[]>([]);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [queries, setQueries] = useState<ParentQuery[]>([]);
+  const [routines, setRoutines] = useState<ClassRoutine[]>([]);
   const [classSheets, setClassSheets] = useState<ClassSheetConfig[]>([]);
   const [academics, setAcademics] = useState<AcademicSettings>({});
   const [integrations, setIntegrations] = useState<IntegrationSettings>({});
@@ -91,12 +94,27 @@ export function TeacherPortal({
       subscribeNotices(setNotices),
       subscribeLeaves(setLeaves),
       subscribeQueries(setQueries),
+      subscribeClassRoutines(setRoutines),
       subscribeClassSheets(setClassSheets),
       subscribeAcademicSettings(setAcademics),
       subscribeIntegrationSettings(setIntegrations),
     ];
     return () => unsubs.forEach((u) => u());
   }, []);
+
+  useEffect(() => {
+    const onNativeBack = (e: Event) => {
+      if (pendingSync) {
+        e.preventDefault();
+        setPendingSync(null);
+      } else if (tab !== 'MY_CLASS') {
+        e.preventDefault();
+        setTab('MY_CLASS');
+      }
+    };
+    window.addEventListener('creane:android-back', onNativeBack);
+    return () => window.removeEventListener('creane:android-back', onNativeBack);
+  }, [pendingSync, tab]);
 
   // Strictly enforce assignedClasses only (never leak an unassigned class like 1-A!)
   const assignedClasses = useMemo(() => {
@@ -270,6 +288,7 @@ export function TeacherPortal({
                 students={students}
                 leaves={leaves}
                 queries={queries}
+                routines={routines}
                 onNotify={onNotify}
               />
             )}

@@ -94,7 +94,10 @@ export function getTodayIST(): string {
   return istDate.toISOString().slice(0, 10);
 }
 
-export function generateFeeReceiptPdf(fee: FeeRecord, upiVpa?: string): void {
+export async function generateFeeReceiptPdf(
+  fee: FeeRecord,
+  upiVpa?: string
+): Promise<'shared' | 'saved' | 'downloaded'> {
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const w = pdf.internal.pageSize.getWidth();
 
@@ -160,7 +163,7 @@ export function generateFeeReceiptPdf(fee: FeeRecord, upiVpa?: string): void {
 
   const filename = `Creane_Fee_Receipt_${fee.rollNo}_${fee.term.replace(/\s+/g, '_')}.pdf`;
   const blob = pdf.output('blob');
-  void shareOrDownloadPdfBlob(
+  return shareOrDownloadPdfBlob(
     blob,
     filename,
     `${SCHOOL_NAME} Fee Receipt`,
@@ -168,11 +171,11 @@ export function generateFeeReceiptPdf(fee: FeeRecord, upiVpa?: string): void {
   );
 }
 
-export function generateReportCardPdf(
+export async function generateReportCardPdf(
   student: Pick<UserAccount, 'fullName' | 'loginId' | 'classSection' | 'parentName'>,
   mark: ExamMark,
   isOfficial = true
-): void {
+): Promise<'shared' | 'saved' | 'downloaded'> {
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const w = pdf.internal.pageSize.getWidth();
 
@@ -306,10 +309,154 @@ export function generateReportCardPdf(
   const safeTerm = String(mark.term || 'Term').replace(/[^a-zA-Z0-9_-]+/g, '_');
   const filename = `Creane_ReportCard_${safeRoll}_${safeTerm}.pdf`;
   const blob = pdf.output('blob');
-  void shareOrDownloadPdfBlob(
+  return shareOrDownloadPdfBlob(
     blob,
     filename,
     `${SCHOOL_NAME} Progress Report Card`,
     `${isOfficial ? 'Official' : 'Provisional'} ${mark.term} Report Card for ${student.fullName} (Roll ${student.loginId})`
+  );
+}
+
+export async function generateStudentIdCardPdf(
+  student: UserAccount
+): Promise<'shared' | 'saved' | 'downloaded'> {
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const cardW = 122;
+  const cardH = 186;
+  const cardX = (pageW - cardW) / 2;
+  const cardY = 28;
+
+  // Outer Card Border
+  pdf.setFillColor(255, 255, 255);
+  pdf.setDrawColor(82, 166, 86);
+  pdf.setLineWidth(0.8);
+  pdf.roundedRect(cardX, cardY, cardW, cardH, 6, 6, 'FD');
+
+  // Creane Green Header Band
+  pdf.setFillColor(82, 166, 86);
+  pdf.roundedRect(cardX, cardY, cardW, 34, 6, 6, 'F');
+  pdf.rect(cardX, cardY + 22, cardW, 12, 'F');
+
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(8.5);
+  pdf.text(`STUDENT IDENTITY CARD  ·  SESSION ${SCHOOL_SESSION}`, pageW / 2, cardY + 11, {
+    align: 'center',
+  });
+  pdf.setFontSize(15);
+  pdf.text(SCHOOL_NAME.toUpperCase(), pageW / 2, cardY + 20, { align: 'center' });
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9);
+  pdf.text(`School Code: ${SCHOOL_CODE}  ·  Sherghati, Bihar`, pageW / 2, cardY + 28, {
+    align: 'center',
+  });
+
+  // Portrait Box (supports safe base64 JPEG/PNG student photo, fallback to crisp initials badge)
+  const photoSize = 32;
+  const photoX = (pageW - photoSize) / 2;
+  const photoY = cardY + 42;
+  pdf.setFillColor(236, 247, 237);
+  pdf.setDrawColor(82, 166, 86);
+  pdf.setLineWidth(0.6);
+  pdf.roundedRect(photoX, photoY, photoSize, photoSize, 4, 4, 'FD');
+
+  let photoRendered = false;
+  if (student.photoUrl && /^data:image\/(jpeg|jpg|png);base64,/i.test(student.photoUrl)) {
+    try {
+      const fmt = student.photoUrl.toLowerCase().includes('image/png') ? 'PNG' : 'JPEG';
+      pdf.addImage(student.photoUrl, fmt, photoX + 0.8, photoY + 0.8, photoSize - 1.6, photoSize - 1.6);
+      photoRendered = true;
+    } catch {
+      photoRendered = false;
+    }
+  }
+  if (!photoRendered) {
+    const initials = student.fullName
+      .split(/\s+/)
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+    pdf.setTextColor(82, 166, 86);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(18);
+    pdf.text(initials || 'CS', pageW / 2, photoY + 19.5, { align: 'center' });
+  }
+
+  // Student Name & Class Badge
+  pdf.setTextColor(17, 24, 39);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(14);
+  pdf.text(student.fullName.toUpperCase(), pageW / 2, photoY + photoSize + 10, { align: 'center' });
+
+  pdf.setTextColor(82, 166, 86);
+  pdf.setFontSize(10);
+  pdf.text(
+    `Class ${student.classSection || '—'}   ·   Roll No. ${student.loginId}`,
+    pageW / 2,
+    photoY + photoSize + 17,
+    { align: 'center' }
+  );
+
+  // Details Grid Box
+  const boxX = cardX + 10;
+  const boxY = photoY + photoSize + 24;
+  const boxW = cardW - 20;
+  pdf.setFillColor(245, 246, 248);
+  pdf.setDrawColor(229, 231, 235);
+  pdf.setLineWidth(0.3);
+  pdf.roundedRect(boxX, boxY, boxW, 64, 3, 3, 'FD');
+
+  const fullAddress = [student.address, student.city, student.pincode].filter(Boolean).join(', ');
+  const detailRows: [string, string][] = [
+    ['Admission No.', student.admissionNo || '—'],
+    ["Father's Name", student.fatherName || student.parentName || '—'],
+    ['Parent Contact', student.fatherPhone || student.parentWhatsApp || '—'],
+    ['Date of Birth', student.dob || '—'],
+    ['Blood Group', student.bloodGroup || '—'],
+    ['Address', fullAddress || 'Sherghati, Gaya, Bihar'],
+  ];
+
+  let rowY = boxY + 9;
+  for (const [label, value] of detailRows) {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(107, 114, 128);
+    pdf.text(label, boxX + 5, rowY);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(17, 24, 39);
+    const wrapped = pdf.splitTextToSize(String(value), boxW - 42);
+    pdf.text(wrapped.slice(0, 2), boxX + 38, rowY);
+    rowY += wrapped.length > 1 ? 11.5 : 9.5;
+  }
+
+  // Verification Footer & Principal Sign
+  const footerY = cardY + cardH - 16;
+  pdf.setDrawColor(203, 213, 225);
+  pdf.line(cardX + 12, footerY - 3, cardX + 54, footerY - 3);
+  pdf.line(cardX + cardW - 54, footerY - 3, cardX + cardW - 12, footerY - 3);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(8);
+  pdf.setTextColor(100, 116, 139);
+  pdf.text(`ID Ref: ${SCHOOL_CODE}-${student.loginId}`, cardX + 33, footerY + 2, {
+    align: 'center',
+  });
+  pdf.text('Principal Signature', cardX + cardW - 33, footerY + 2, { align: 'center' });
+
+  pdf.setFontSize(8);
+  pdf.setTextColor(148, 163, 184);
+  pdf.text(`${SCHOOL_NAME} · ${SCHOOL_CODE} · ${FOOTER_CREDIT}`, pageW / 2, 282, {
+    align: 'center',
+  });
+
+  const safeRoll = String(student.loginId || 'Student').replace(/[^a-zA-Z0-9_-]/g, '');
+  const filename = `Creane_ID_Card_${safeRoll}.pdf`;
+  const blob = pdf.output('blob');
+  return shareOrDownloadPdfBlob(
+    blob,
+    filename,
+    `${SCHOOL_NAME} Student ID Card`,
+    `Official Digital Student ID Card for ${student.fullName} (Roll ${student.loginId}, Class ${student.classSection || '—'})`
   );
 }

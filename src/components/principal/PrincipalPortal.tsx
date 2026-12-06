@@ -96,6 +96,20 @@ export function PrincipalPortal({
     return () => unsubs.forEach((u) => u());
   }, []);
 
+  useEffect(() => {
+    const onNativeBack = (e: Event) => {
+      if (slipUser) {
+        e.preventDefault();
+        setSlipUser(null);
+      } else if (tab !== 'OVERVIEW') {
+        e.preventDefault();
+        setTab('OVERVIEW');
+      }
+    };
+    window.addEventListener('creane:android-back', onNativeBack);
+    return () => window.removeEventListener('creane:android-back', onNativeBack);
+  }, [slipUser, tab]);
+
   const classSections = useMemo(() => getActiveClassSections(academics), [academics]);
 
   const pendingApprovals = useMemo(() => {

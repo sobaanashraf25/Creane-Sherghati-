@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  CalendarDays,
   ClipboardCheck,
   IndianRupee,
   MessageCircle,
@@ -13,11 +14,11 @@ import {
   appendAuditLog,
   deleteHomework,
   patchUserAccount,
-  saveClassRoutine,
 } from '../../lib/firestoreService';
 import { getTodayIST } from '../../lib/pdfAndWhatsApp';
 import {
-  SUBJECT_LIST,
+  normalizeClassKey,
+  TIMETABLE_DAYS,
   type Admission,
   type AttendanceRecord,
   type ClassRoutine,
@@ -31,6 +32,7 @@ import {
 } from '../../types/school';
 import { ClassSheetsWorkspace } from '../ClassSheetsWorkspace';
 import { StatusBadge } from '../SharedUI';
+import { PrincipalTimetablePlanner } from './PrincipalTimetablePlanner';
 
 export function PrincipalOverviewTab({
   principal,
@@ -63,7 +65,10 @@ export function PrincipalOverviewTab({
   integrations: IntegrationSettings;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
-  const [subView, setSubView] = useState<'OVERVIEW' | 'SHEETS'>('OVERVIEW');
+  const [subView, setSubView] = useState<'OVERVIEW' | 'TIMETABLE' | 'SHEETS'>('OVERVIEW');
+  const [selectedTimetableClass, setSelectedTimetableClass] = useState<string>(
+    classSections[0] || '1-A'
+  );
   const today = getTodayIST();
   const activeStudents = students.filter((s) => s.active);
   const todayAtt = attendance.filter((a) => a.date === today);
@@ -80,13 +85,17 @@ export function PrincipalOverviewTab({
   const [selectedClasses, setSelectedClasses] = useState<string[]>([]);
   const [savingTeacher, setSavingTeacher] = useState(false);
 
-  // Quick class teacher + period routine assignment
-  const [routineClass, setRoutineClass] = useState<string>(classSections[0] || '1-A');
-  const existingRoutine = routines.find((r) => r.classSection === routineClass);
-  const [classTeacherId, setClassTeacherId] = useState<string>(existingRoutine?.classTeacherId || '');
-  const [periodSubject, setPeriodSubject] = useState<string>(SUBJECT_LIST[0]);
-  const [periodTime, setPeriodTime] = useState<string>('08:30 - 09:15');
-  const [savingRoutine, setSavingRoutine] = useState(false);
+  const scheduledClassesCount = classSections.filter((cls) =>
+    routines.some(
+      (r) =>
+        normalizeClassKey(r.classSection) === normalizeClassKey(cls) &&
+        ((r.periods?.length || 0) > 0 ||
+          Boolean(
+            r.weeklySchedule &&
+              TIMETABLE_DAYS.some((d) => (r.weeklySchedule?.[d]?.length || 0) > 0)
+          ))
+    )
+  ).length;
 
   const openEditTeacher = (t: UserAccount) => {
     setEditingTeacherId(t.id);
@@ -120,35 +129,6 @@ export function PrincipalOverviewTab({
     }
   };
 
-  const handleAddRoutinePeriod = async () => {
-    setSavingRoutine(true);
-    try {
-      const assignedT = teachers.find((t) => t.loginId === classTeacherId);
-      const currentPeriods = existingRoutine?.periods || [];
-      const nextNo = currentPeriods.length + 1;
-      await saveClassRoutine({
-        classSection: routineClass,
-        classTeacherId: assignedT?.loginId || existingRoutine?.classTeacherId || '',
-        classTeacherName: assignedT?.fullName || existingRoutine?.classTeacherName || '',
-        periods: [
-          ...currentPeriods,
-          {
-            periodNo: nextNo,
-            time: periodTime,
-            subject: periodSubject,
-            teacherName: assignedT?.fullName || 'Faculty',
-          },
-        ],
-        updatedBy: principal.loginId,
-      });
-      onNotify('success', `Added Period ${nextNo} to Class ${routineClass} timetable.`);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Unable to save timetable.');
-    } finally {
-      setSavingRoutine(false);
-    }
-  };
-
   const kpis = [
     { label: 'Active Students', value: String(activeStudents.length), icon: Users, accent: 'text-[#312E81]' },
     {
@@ -169,8 +149,8 @@ export function PrincipalOverviewTab({
 
   return (
     <div className="space-y-6">
-      {/* Sub-view Switcher: School Overview vs All Class Sheets */}
-      <div className="inline-flex p-1 rounded-2xl bg-[#F3F2EE] gap-1">
+      {/* Sub-view Switcher: School Overview | Timetable Calendar | All Class Sheets */}
+      <div className="inline-flex p-1 rounded-2xl bg-[#F3F2EE] gap-1 max-w-full overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={() => setSubView('OVERVIEW')}
@@ -179,6 +159,16 @@ export function PrincipalOverviewTab({
           }`}
         >
           School Overview
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubView('TIMETABLE')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
+            subView === 'TIMETABLE' ? 'bg-white text-[#111827] shadow-2xs' : 'text-[#6B7280]'
+          }`}
+        >
+          <CalendarDays className="w-3.5 h-3.5" />
+          <span>Timetable Calendar ({scheduledClassesCount}/{classSections.length})</span>
         </button>
         <button
           type="button"
@@ -191,7 +181,16 @@ export function PrincipalOverviewTab({
         </button>
       </div>
 
-      {subView === 'SHEETS' ? (
+      {subView === 'TIMETABLE' ? (
+        <PrincipalTimetablePlanner
+          principal={principal}
+          classSections={classSections}
+          teachers={teachers}
+          routines={routines}
+          initialClass={selectedTimetableClass}
+          onNotify={onNotify}
+        />
+      ) : subView === 'SHEETS' ? (
         <ClassSheetsWorkspace
           role="PRINCIPAL"
           actorId={principal.loginId}
@@ -314,79 +313,64 @@ export function PrincipalOverviewTab({
         )}
       </section>
 
-      {/* Class Timetable Builder + Recent Teacher Homework Activity */}
+      {/* Weekly Timetable Calendar Summary + Recent Teacher Homework Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="card-soft p-6 space-y-4">
-          <h3 className="text-base font-bold text-[#111827]">Class Timetable & Teacher Schedule</h3>
-          <div className="grid grid-cols-2 gap-3">
-            <select
-              value={routineClass}
-              onChange={(e) => setRoutineClass(e.target.value)}
-              className="h-11 px-3 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs font-bold"
-            >
-              {classSections.map((c) => (
-                <option key={c} value={c}>
-                  Class {c}
-                </option>
-              ))}
-            </select>
-            <select
-              value={classTeacherId}
-              onChange={(e) => setClassTeacherId(e.target.value)}
-              className="h-11 px-3 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs font-semibold"
-            >
-              <option value="">Select Teacher</option>
-              {teachers.filter((t) => t.active).map((t) => (
-                <option key={t.id} value={t.loginId}>
-                  {t.fullName}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <select
-              value={periodSubject}
-              onChange={(e) => setPeriodSubject(e.target.value)}
-              className="h-11 px-3 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs font-semibold"
-            >
-              {SUBJECT_LIST.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={periodTime}
-              onChange={(e) => setPeriodTime(e.target.value)}
-              placeholder="08:30 - 09:15"
-              className="h-11 px-3 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs tabular-nums"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={savingRoutine}
-            onClick={() => void handleAddRoutinePeriod()}
-            className="w-full h-11 rounded-2xl bg-[#312E81] text-white text-xs font-bold"
-          >
-            {savingRoutine ? 'Saving…' : `+ Add Period to Class ${routineClass}`}
-          </button>
-
-          {existingRoutine && existingRoutine.periods.length > 0 && (
-            <div className="space-y-2 pt-2">
-              {existingRoutine.periods.map((p) => (
-                <div
-                  key={p.periodNo}
-                  className="px-3.5 py-2.5 rounded-xl bg-[#FAF9F6] flex items-center justify-between text-xs"
-                >
-                  <span className="font-bold text-[#111827]">
-                    P{p.periodNo} · {p.subject} ({p.teacherName})
-                  </span>
-                  <span className="text-[#6B7280] tabular-nums">{p.time}</span>
-                </div>
-              ))}
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <CalendarDays className="w-4 h-4 text-[#4F46E5]" />
+                <h3 className="text-base font-bold text-[#111827]">
+                  Class Timetable Calendar
+                </h3>
+              </div>
+              <p className="text-xs text-[#6B7280] mt-0.5 tabular-nums">
+                {scheduledClassesCount} of {classSections.length} classes have weekly Mon–Sat schedules published
+              </p>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setSubView('TIMETABLE')}
+              className="px-3.5 py-2 rounded-xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold shrink-0 transition-colors"
+            >
+              Open Calendar →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+            {classSections.map((cls) => {
+              const hasSchedule = routines.some(
+                (r) =>
+                  normalizeClassKey(r.classSection) === normalizeClassKey(cls) &&
+                  ((r.periods?.length || 0) > 0 ||
+                    Boolean(
+                      r.weeklySchedule &&
+                        TIMETABLE_DAYS.some((d) => (r.weeklySchedule?.[d]?.length || 0) > 0)
+                    ))
+              );
+              return (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTimetableClass(cls);
+                    setSubView('TIMETABLE');
+                  }}
+                  className={`py-2 px-2 rounded-xl text-xs font-bold text-center border transition-colors ${
+                    hasSchedule
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                      : 'bg-[#FAF9F6] border-black/[0.06] text-[#6B7280] hover:border-[#312E81]/30'
+                  }`}
+                >
+                  {cls}
+                </button>
+              );
+            })}
+          </div>
+
+          <p className="text-[11px] text-[#6B7280]">
+            Use the visual Mon–Sat calendar planner to tap-assign periods, auto-generate conflict-free schedules for every class, or copy schedules between sections.
+          </p>
         </section>
 
         {/* Teacher Homework Log with Moderation */}

@@ -323,69 +323,73 @@ export function ClassSheetsWorkspace({
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     if (!activeClass) return;
     const slug = activeClass.replace(/[^a-zA-Z0-9_-]/g, '_');
-    if (tableKind === 'STUDENTS') {
-      downloadClassSheetCsv(
-        `Creane_Class_${slug}_Students.csv`,
-        STUDENT_ROSTER_HEADERS,
-        classStudents.map((s) => [
-          s.loginId,
-          s.admissionNo || '',
-          s.fullName,
-          s.classSection || activeClass,
-          s.dob || '',
-          s.gender || '',
-          s.bloodGroup || '',
-          s.fatherName || s.parentName || '',
-          s.fatherPhone || s.parentWhatsApp || '',
-          s.motherName || '',
-          s.motherPhone || '',
-          maskAadhaar(s.aadhaarNo),
-          s.address || '',
-          s.city || '',
-          s.pincode || '',
-          s.active ? 'ACTIVE' : 'INACTIVE',
-        ])
-      );
-      onNotify('success', `Downloaded Class ${activeClass} Student Roster CSV.`);
-    } else if (tableKind === 'ATTENDANCE') {
-      downloadClassSheetCsv(
-        `Creane_Class_${slug}_Attendance.csv`,
-        ATTENDANCE_HEADERS,
-        classAttendance.map((a) => [
-          a.date,
-          a.rollNo,
-          a.studentName,
-          a.classSection,
-          a.parentWhatsApp || '',
-          a.status,
-          a.alertSent ? 'TRUE' : 'FALSE',
-        ])
-      );
-      onNotify('success', `Downloaded Class ${activeClass} Attendance CSV.`);
-    } else {
-      downloadClassSheetCsv(
-        `Creane_Class_${slug}_ExamMarks.csv`,
-        EXAM_MARKS_HEADERS,
-        classMarks.map((m) => [
-          m.rollNo,
-          m.studentName,
-          m.classSection,
-          m.term,
-          m.maths,
-          m.science,
-          m.english,
-          m.hindi,
-          m.socialStudies,
-          m.total ?? m.maths + m.science + m.english + m.hindi + m.socialStudies,
-          m.percentage ?? Number((((m.maths + m.science + m.english + m.hindi + m.socialStudies) / 500) * 100).toFixed(1)),
-          m.grade || '',
-          m.teacherRemarks || '',
-        ])
-      );
-      onNotify('success', `Downloaded Class ${activeClass} Exam Marks CSV.`);
+    try {
+      if (tableKind === 'STUDENTS') {
+        await downloadClassSheetCsv(
+          `Creane_Class_${slug}_Students.csv`,
+          STUDENT_ROSTER_HEADERS,
+          classStudents.map((s) => [
+            s.loginId,
+            s.admissionNo || '',
+            s.fullName,
+            s.classSection || activeClass,
+            s.dob || '',
+            s.gender || '',
+            s.bloodGroup || '',
+            s.fatherName || s.parentName || '',
+            s.fatherPhone || s.parentWhatsApp || '',
+            s.motherName || '',
+            s.motherPhone || '',
+            maskAadhaar(s.aadhaarNo),
+            s.address || '',
+            s.city || '',
+            s.pincode || '',
+            s.active ? 'ACTIVE' : 'INACTIVE',
+          ])
+        );
+        onNotify('success', `Saved Class ${activeClass} Student Roster CSV.`);
+      } else if (tableKind === 'ATTENDANCE') {
+        await downloadClassSheetCsv(
+          `Creane_Class_${slug}_Attendance.csv`,
+          ATTENDANCE_HEADERS,
+          classAttendance.map((a) => [
+            a.date,
+            a.rollNo,
+            a.studentName,
+            a.classSection,
+            a.parentWhatsApp || '',
+            a.status,
+            a.alertSent ? 'TRUE' : 'FALSE',
+          ])
+        );
+        onNotify('success', `Saved Class ${activeClass} Attendance CSV.`);
+      } else {
+        await downloadClassSheetCsv(
+          `Creane_Class_${slug}_ExamMarks.csv`,
+          EXAM_MARKS_HEADERS,
+          classMarks.map((m) => [
+            m.rollNo,
+            m.studentName,
+            m.classSection,
+            m.term,
+            m.maths,
+            m.science,
+            m.english,
+            m.hindi,
+            m.socialStudies,
+            m.total ?? m.maths + m.science + m.english + m.hindi + m.socialStudies,
+            m.percentage ?? Number((((m.maths + m.science + m.english + m.hindi + m.socialStudies) / 500) * 100).toFixed(1)),
+            m.grade || '',
+            m.teacherRemarks || '',
+          ])
+        );
+        onNotify('success', `Saved Class ${activeClass} Exam Marks CSV.`);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to export CSV file.');
     }
   };
 

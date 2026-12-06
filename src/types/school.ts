@@ -277,11 +277,32 @@ export interface ParentQuery {
   updatedAt: string;
 }
 
+export const TIMETABLE_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+export type TimetableDay = (typeof TIMETABLE_DAYS)[number];
+
+export const DEFAULT_PERIOD_SLOTS = [
+  { periodNo: 1, label: 'P1', time: '08:00 - 08:45' },
+  { periodNo: 2, label: 'P2', time: '08:45 - 09:30' },
+  { periodNo: 3, label: 'P3', time: '09:30 - 10:15' },
+  { periodNo: 4, label: 'P4', time: '10:35 - 11:20' },
+  { periodNo: 5, label: 'P5', time: '11:20 - 12:05' },
+  { periodNo: 6, label: 'P6', time: '12:05 - 12:50' },
+  { periodNo: 7, label: 'P7', time: '12:50 - 01:35' },
+] as const;
+
+export const TIMETABLE_SUBJECT_OPTIONS = [
+  ...SUBJECT_LIST,
+  'Games / PT',
+  'Library / Reading',
+  'Art & Craft',
+] as const;
+
 export interface RoutinePeriod {
   periodNo: number;
   time: string;
   subject: string;
   teacherName: string;
+  teacherId?: string;
 }
 
 export interface ClassRoutine {
@@ -290,6 +311,7 @@ export interface ClassRoutine {
   classTeacherId?: string;
   classTeacherName?: string;
   periods: RoutinePeriod[];
+  weeklySchedule?: Partial<Record<TimetableDay, RoutinePeriod[]>>;
   updatedBy?: string;
   updatedAt: string;
 }

@@ -298,6 +298,47 @@ export function StudentPortal({
     });
   };
 
+  // Per-student persistent homework completion tracker
+  const doneHwStorageKey = `creane_done_homework_${studentRollNorm}`;
+  const [completedHomeworkIds, setCompletedHomeworkIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(doneHwStorageKey);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(doneHwStorageKey);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      setCompletedHomeworkIds(
+        Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+      );
+    } catch {
+      setCompletedHomeworkIds([]);
+    }
+  }, [doneHwStorageKey]);
+
+  const handleToggleHomeworkDone = (hwId: string) => {
+    setCompletedHomeworkIds((prev) => {
+      const exists = prev.includes(hwId);
+      const next = exists ? prev.filter((id) => id !== hwId) : [...prev, hwId];
+      try {
+        localStorage.setItem(doneHwStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      onNotify(
+        exists ? 'info' : 'success',
+        exists ? 'Marked homework as pending.' : 'Homework marked as completed!'
+      );
+      return next;
+    });
+  };
+
   const myNotices = useMemo(
     () =>
       notices.filter(
@@ -621,6 +662,7 @@ export function StudentPortal({
                       fees={myFees}
                       upiVpa={integrations.upiVpa || 'creaneschool@sbi'}
                       onOpenPayFee={setPayingFee}
+                      onNotify={onNotify}
                     />
                   )}
 
@@ -638,6 +680,8 @@ export function StudentPortal({
                       homework={myHomework}
                       teachers={teachers}
                       classSection={studentClass}
+                      completedHomeworkIds={completedHomeworkIds}
+                      onToggleHomeworkDone={handleToggleHomeworkDone}
                       onOpenHomework={setViewingHomework}
                     />
                   )}
@@ -670,6 +714,7 @@ export function StudentPortal({
                       leaves={myLeaves}
                       notices={myNotices}
                       classSection={studentClass}
+                      completedHomeworkIds={completedHomeworkIds}
                       onOpenNotice={handleOpenNotice}
                       onOpenHomework={setViewingHomework}
                       onApplyLeave={() => setLeaveOpen(true)}
@@ -680,7 +725,9 @@ export function StudentPortal({
                     <StudentSyllabusView classSection={studentClass} homework={myHomework} />
                   )}
 
-                  {activeView === 'ID_CARD' && <StudentIdCardView student={activeStudent} />}
+                  {activeView === 'ID_CARD' && (
+                    <StudentIdCardView student={activeStudent} onNotify={onNotify} />
+                  )}
                 </div>
               </div>
             )}
@@ -843,6 +890,8 @@ export function StudentPortal({
       <HomeworkDetailSheet
         homework={viewingHomework}
         teacherPhotoUrl={viewingHomeworkTeacherPhoto}
+        isCompleted={viewingHomework ? completedHomeworkIds.includes(viewingHomework.id) : false}
+        onToggleComplete={handleToggleHomeworkDone}
         onClose={() => setViewingHomework(null)}
         onNotify={onNotify}
       />
