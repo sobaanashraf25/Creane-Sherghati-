@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Creane School</string>
+    <string name="title_activity_main">Creane School</string>
+    <string name="package_name">com.creaneschool.sherghati</string>
+    <string name="custom_url_scheme">com.creaneschool.sherghati</string>
+</resources>

@@ -1,0 +1,342 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "School user account for Principal, Teacher, or Student managed by Super Admin or Principal.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "PRINCIPAL", "TEACHER", "STUDENT"] },
+        "loginId": { "type": "string", "maxLength": 40, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "pinOrPassword": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "assignedClasses": { "type": "array", "description": "Classes assigned to a teacher (max 25)." },
+        "subject": { "type": "string", "maxLength": 80 },
+        "permissions": { "type": "object", "description": "Granular permissions for teachers." },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "parentWhatsApp": { "type": "string", "maxLength": 24 },
+        "siblingGroupId": { "type": "string", "maxLength": 64 },
+        "admissionNo": { "type": "string", "maxLength": 40 },
+        "admissionDate": { "type": "string", "maxLength": 20 },
+        "dob": { "type": "string", "maxLength": 20 },
+        "gender": { "type": "string", "maxLength": 16 },
+        "bloodGroup": { "type": "string", "maxLength": 10 },
+        "religion": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 30 },
+        "nationality": { "type": "string", "maxLength": 40 },
+        "aadhaarNo": { "type": "string", "maxLength": 16 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "pincode": { "type": "string", "maxLength": 10 },
+        "fatherName": { "type": "string", "maxLength": 120 },
+        "fatherPhone": { "type": "string", "maxLength": 24 },
+        "fatherOccupation": { "type": "string", "maxLength": 80 },
+        "motherName": { "type": "string", "maxLength": 120 },
+        "motherPhone": { "type": "string", "maxLength": 24 },
+        "motherOccupation": { "type": "string", "maxLength": 80 },
+        "emergencyContact": { "type": "string", "maxLength": 24 },
+        "medicalNotes": { "type": "string", "maxLength": 240 },
+        "photoUrl": { "type": "string", "maxLength": 950000 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "loginId", "pinOrPassword", "fullName", "active", "createdBy", "createdAt"]
+    },
+    "ClassSheetConfig": {
+      "title": "ClassSheetConfig",
+      "description": "Isolated per-class Google Sheet and tab configuration connected to each Class Teacher panel with zero cross-class overlap.",
+      "type": "object",
+      "properties": {
+        "classSection": { "type": "string", "maxLength": 20 },
+        "classTeacherId": { "type": "string", "maxLength": 64 },
+        "classTeacherName": { "type": "string", "maxLength": 120 },
+        "googleSheetId": { "type": "string", "maxLength": 160 },
+        "attendanceTab": { "type": "string", "maxLength": 60 },
+        "examMarksTab": { "type": "string", "maxLength": 60 },
+        "studentRosterTab": { "type": "string", "maxLength": 60 },
+        "lastSyncedAt": { "type": "string", "maxLength": 40 },
+        "lastSyncedBy": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classSection", "attendanceTab", "examMarksTab", "studentRosterTab", "updatedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Official school or class notice with expiry and pinning.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "targetClass": { "type": "string", "maxLength": 40 },
+        "expiryPreset": { "type": "string", "enum": ["24h", "3d", "7d", "permanent"] },
+        "expiryDate": { "type": "string", "maxLength": 40 },
+        "pinned": { "type": "boolean" },
+        "authorId": { "type": "string", "maxLength": 64 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "enum": ["SUPER_ADMIN", "PRINCIPAL", "TEACHER"] },
+        "whatsappSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "targetClass", "pinned", "authorId", "authorName", "authorRole", "whatsappSent", "createdAt"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Class homework assignment with optional Firebase Storage attachment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "attachmentUrl": { "type": "string", "maxLength": 1000 },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "teacherId": { "type": "string", "maxLength": 64 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classSection", "subject", "title", "description", "dueDate", "teacherId", "teacherName", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily student attendance record mirrored with Google Sheets Attendance tab.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "parentWhatsApp": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["PRESENT", "ABSENT"] },
+        "alertSent": { "type": "boolean" },
+        "markedBy": { "type": "string", "maxLength": 64 },
+        "syncedToSheet": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "rollNo", "studentName", "classSection", "status", "alertSent", "markedBy", "updatedAt"]
+    },
+    "ExamMark": {
+      "title": "ExamMark",
+      "description": "Student term examination marks mirrored with Google Sheets ExamMarks tab.",
+      "type": "object",
+      "properties": {
+        "term": { "type": "string", "maxLength": 40 },
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "maths": { "type": "number" },
+        "science": { "type": "number" },
+        "english": { "type": "number" },
+        "hindi": { "type": "number" },
+        "socialStudies": { "type": "number" },
+        "total": { "type": "number" },
+        "percentage": { "type": "number" },
+        "grade": { "type": "string", "maxLength": 8 },
+        "teacherRemarks": { "type": "string", "maxLength": 500 },
+        "updatedBy": { "type": "string", "maxLength": 64 },
+        "syncedToSheet": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["term", "rollNo", "studentName", "classSection", "maths", "science", "english", "hindi", "socialStudies", "updatedBy", "updatedAt"]
+    },
+    "FeeRecord": {
+      "title": "FeeRecord",
+      "description": "Student fee ledger item and UPI payment receipt record.",
+      "type": "object",
+      "properties": {
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "term": { "type": "string", "maxLength": 60 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["PAID", "PENDING"] },
+        "upiTxnId": { "type": "string", "maxLength": 80 },
+        "receiptPdfUrl": { "type": "string", "maxLength": 1000 },
+        "paidAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rollNo", "studentName", "classSection", "term", "amount", "status", "createdAt"]
+    },
+    "Admission": {
+      "title": "Admission",
+      "description": "Prospective student admission application for Session 2026-27.",
+      "type": "object",
+      "properties": {
+        "appId": { "type": "string", "maxLength": 32 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "appliedClass": { "type": "string", "maxLength": 20 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "parentWhatsApp": { "type": "string", "maxLength": 24 },
+        "previousSchool": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdStudentLoginId": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appId", "studentName", "appliedClass", "parentName", "parentWhatsApp", "status", "createdAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Parent-submitted leave request for a student reviewed by Class Teacher.",
+      "type": "object",
+      "properties": {
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "fromDate": { "type": "string", "maxLength": 20 },
+        "toDate": { "type": "string", "maxLength": 20 },
+        "reason": { "type": "string", "maxLength": 1000 },
+        "parentWhatsApp": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rollNo", "studentName", "classSection", "fromDate", "toDate", "reason", "status", "createdAt"]
+    },
+    "ParentQuery": {
+      "title": "ParentQuery",
+      "description": "Direct parent-to-teacher message thread with optional escalation to Principal.",
+      "type": "object",
+      "properties": {
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classSection": { "type": "string", "maxLength": 20 },
+        "teacherId": { "type": "string", "maxLength": 64 },
+        "teacherName": { "type": "string", "maxLength": 120 },
+        "parentWhatsApp": { "type": "string", "maxLength": 24 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "messages": { "type": "array", "description": "Threaded messages (max 50)." },
+        "escalatedToPrincipal": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["OPEN", "ESCALATED", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rollNo", "studentName", "classSection", "subject", "messages", "escalatedToPrincipal", "status", "createdAt", "updatedAt"]
+    },
+    "ClassRoutine": {
+      "title": "ClassRoutine",
+      "description": "Class teacher assignment and period timetable for a class section.",
+      "type": "object",
+      "properties": {
+        "classSection": { "type": "string", "maxLength": 20 },
+        "classTeacherId": { "type": "string", "maxLength": 64 },
+        "classTeacherName": { "type": "string", "maxLength": 120 },
+        "periods": { "type": "array", "description": "Daily periods schedule (max 12)." },
+        "updatedBy": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classSection", "periods", "updatedAt"]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Official Creane School academic calendar holiday entry.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["date", "title", "category"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only log of Super Admin and Principal actions.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 80 },
+        "actorId": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["SUPER_ADMIN", "PRINCIPAL", "TEACHER"] },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "deviceId": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "actorId", "actorRole", "targetType", "summary", "createdAt"]
+    },
+    "SchoolSetting": {
+      "title": "SchoolSetting",
+      "description": "Singleton school configuration documents (security, integrations, academics).",
+      "type": "object",
+      "properties": {
+        "sessionDeviceId": { "type": "string", "maxLength": 128 },
+        "deviceLabel": { "type": "string", "maxLength": 160 },
+        "lockedAt": { "type": "string", "maxLength": 40 },
+        "googleSheetId": { "type": "string", "maxLength": 160 },
+        "attendanceTab": { "type": "string", "maxLength": 60 },
+        "examMarksTab": { "type": "string", "maxLength": 60 },
+        "upiVpa": { "type": "string", "maxLength": 100 },
+        "apkDownloadUrl": { "type": "string", "maxLength": 600 },
+        "absenteeWebhookUrl": { "type": "string", "maxLength": 500 },
+        "absenteeCronTimeIST": { "type": "string", "maxLength": 16 },
+        "lastCronTriggerAt": { "type": "string", "maxLength": 40 },
+        "publishedTerms": { "type": "array" },
+        "lockedTerms": { "type": "array" },
+        "activeTerm": { "type": "string", "maxLength": 40 },
+        "classSections": { "type": "array", "description": "Active class sections configured by Super Admin." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "All school role accounts (Principal, Teachers, Students)."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "School-wide and class-specific notices and circulars."
+    },
+    "/homework/{homeworkId}": {
+      "schema": { "$ref": "#/entities/Homework" },
+      "description": "Daily class homework and study materials."
+    },
+    "/attendanceRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records synced with Google Sheets Attendance tab."
+    },
+    "/examMarks/{markId}": {
+      "schema": { "$ref": "#/entities/ExamMark" },
+      "description": "Term examination marks synced with Google Sheets ExamMarks tab."
+    },
+    "/fees/{feeId}": {
+      "schema": { "$ref": "#/entities/FeeRecord" },
+      "description": "Student fee ledger and UPI payment receipts."
+    },
+    "/admissions/{admissionId}": {
+      "schema": { "$ref": "#/entities/Admission" },
+      "description": "Online admission applications for Session 2026-27."
+    },
+    "/leaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Student leave requests submitted by parents."
+    },
+    "/queries/{queryId}": {
+      "schema": { "$ref": "#/entities/ParentQuery" },
+      "description": "Parent-to-teacher and escalated Principal query threads."
+    },
+    "/classRoutines/{routineId}": {
+      "schema": { "$ref": "#/entities/ClassRoutine" },
+      "description": "Class teacher assignments and period timetables."
+    },
+    "/classSheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/ClassSheetConfig" },
+      "description": "Isolated per-class spreadsheet mapping connected to each Class Teacher, Principal, and Super Admin."
+    },
+    "/holidays/{holidayId}": {
+      "schema": { "$ref": "#/entities/Holiday" },
+      "description": "Official Creane School holiday list."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit log."
+    },
+    "/schoolSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSetting" },
+      "description": "Security device lock, Google Sheets/webhook integrations, and published exam terms."
+    }
+  }
+}

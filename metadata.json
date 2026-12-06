@@ -1,0 +1,6 @@
+{
+  "name": "Creane School, Sherghati",
+  "description": "Persistent production school operating system for Creane School, Sherghati (CREANE01, Session 2026–27) with Super Admin, Principal, Teacher, and Student/Parent portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

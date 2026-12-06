@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} { allow read, write: if false; }
+    function ok(i) { return i is string && i.size() >= 1 && i.size() <= 128 && i.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function d() { return request.resource.data; }
+    function r() { return resource.data; }
+    function adm() { return request.auth != null && request.auth.token.email == 'ashrafsobaan@gmail.com' && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'password'); }
+    function s(k, m) { return k in d() && d()[k] is string && d()[k].size() >= 1 && d()[k].size() <= m; }
+    function l(k, m) { return !(k in d()) || (d()[k] is list && d()[k].size() <= m); }
+    function n(v) { return v is number && v >= 0 && v <= 100; }
+    function lim(m) { return adm() || request.query.limit <= m; }
+    function st() { return d().status in ['PENDING', 'APPROVED', 'REJECTED']; }
+    match /test/connection { allow get: if true; }
+    match /schoolSettings/security { allow read, write: if adm(); }
+    match /schoolSettings/integrations { allow get: if true; allow create, update: if adm() && d().keys().size() <= 12; }
+    match /schoolSettings/academics {
+      allow get: if true;
+      allow create, update: if d().keys().hasOnly(['publishedTerms', 'lockedTerms', 'activeTerm', 'classSections', 'updatedAt']) && l('publishedTerms', 12) && l('lockedTerms', 12) && l('classSections', 60);
+    }
+    match /users/{i} {
+      allow get: if ok(i) && (resource == null || r().role != 'SUPER_ADMIN' || adm());
+      allow list: if adm() || (r().role in ['PRINCIPAL', 'TEACHER', 'STUDENT'] && request.query.limit <= 500);
+      allow create: if ok(i) && s('loginId', 40) && s('pinOrPassword', 128) && s('fullName', 120) && d().active is bool && d().role in ['SUPER_ADMIN', 'PRINCIPAL', 'TEACHER', 'STUDENT'] && (adm() || d().role == 'STUDENT');
+      allow update: if ok(i) && (adm() || (r().role in ['TEACHER', 'STUDENT'] && d().role == r().role && d().diff(r()).affectedKeys().hasOnly(['assignedClasses', 'subject', 'classSection', 'parentName', 'parentWhatsApp', 'siblingGroupId', 'updatedAt'])));
+      allow delete: if ok(i) && adm();
+    }
+    match /notices/{i} { allow get, delete: if ok(i); allow list: if lim(500); allow create, update: if ok(i) && s('title', 160) && s('body', 4000) && d().pinned is bool; }
+    match /homework/{i} { allow get, delete: if ok(i); allow list: if lim(500); allow create, update: if ok(i) && s('classSection', 20) && s('title', 160); }
+    match /attendanceRecords/{i} { allow get: if ok(i); allow list: if lim(1000); allow create, update: if ok(i) && s('rollNo', 40) && d().status in ['PRESENT', 'ABSENT']; allow delete: if ok(i) && adm(); }
+    match /examMarks/{i} { allow get: if ok(i); allow list: if lim(500); allow create, update: if ok(i) && s('rollNo', 40) && n(d().maths) && n(d().science) && n(d().english) && n(d().hindi) && n(d().socialStudies); allow delete: if ok(i) && adm(); }
+    match /fees/{i} { allow get: if ok(i); allow list: if lim(500); allow create, update: if ok(i) && s('rollNo', 40) && d().amount is number && d().amount >= 0 && d().status in ['PAID', 'PENDING']; allow delete: if ok(i) && adm(); }
+    match /admissions/{i} { allow get: if ok(i); allow list: if lim(500); allow create: if ok(i) && s('studentName', 120) && d().status == 'PENDING'; allow update: if ok(i) && st(); allow delete: if ok(i) && adm(); }
+    match /leaves/{i} { allow get: if ok(i); allow list: if lim(500); allow create: if ok(i) && s('rollNo', 40) && d().status == 'PENDING'; allow update: if ok(i) && st(); allow delete: if ok(i) && adm(); }
+    match /queries/{i} { allow get: if ok(i); allow list: if lim(500); allow create, update: if ok(i) && s('rollNo', 40) && l('messages', 50) && d().status in ['OPEN', 'ESCALATED', 'RESOLVED']; allow delete: if ok(i) && adm(); }
+    match /classRoutines/{i} { allow get: if ok(i); allow list: if lim(100); allow create, update: if ok(i) && s('classSection', 20) && l('periods', 12); allow delete: if ok(i) && adm(); }
+    match /classSheets/{i} {
+      allow get: if ok(i);
+      allow list: if lim(100);
+      allow create: if ok(i) && adm() && s('classSection', 20) && s('attendanceTab', 60) && s('examMarksTab', 60) && s('studentRosterTab', 60);
+      allow update: if ok(i) && ((adm() && s('classSection', 20) && s('attendanceTab', 60) && s('examMarksTab', 60) && s('studentRosterTab', 60)) || (d().classSection == r().classSection && d().diff(r()).affectedKeys().hasOnly(['lastSyncedAt', 'lastSyncedBy', 'updatedAt'])));
+      allow delete: if ok(i) && adm();
+    }
+    match /holidays/{i} { allow get, delete: if ok(i); allow list: if lim(200); allow create, update: if ok(i) && s('date', 20) && s('title', 120); }
+    match /auditLogs/{i} { allow get: if ok(i); allow list: if lim(200); allow create: if ok(i) && s('action', 80) && s('summary', 500); allow update, delete: if false; }
+  }
+}
