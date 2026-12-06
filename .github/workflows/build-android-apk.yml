@@ -45,12 +45,15 @@ jobs:
         run: npm run apk:sync
 
       - name: Decode release keystore (optional)
-        if: ${{ secrets.CREANE_KEYSTORE_BASE64 != '' }}
         env:
           CREANE_KEYSTORE_BASE64: ${{ secrets.CREANE_KEYSTORE_BASE64 }}
         run: |
-          echo "$CREANE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/creane-release.keystore"
-          echo "CREANE_KEYSTORE_PATH=$RUNNER_TEMP/creane-release.keystore" >> "$GITHUB_ENV"
+          if [ -n "$CREANE_KEYSTORE_BASE64" ]; then
+            echo "$CREANE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/creane-release.keystore"
+            echo "CREANE_KEYSTORE_PATH=$RUNNER_TEMP/creane-release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "No custom keystore configured; signing APK with Android debug keystore."
+          fi
 
       - name: Compile signed Android APK
         env:
