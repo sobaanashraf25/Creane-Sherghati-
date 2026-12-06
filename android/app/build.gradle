@@ -17,10 +17,12 @@ android {
         }
     }
 
-    signingConfigs {
-        release {
-            def ksPath = System.getenv("CREANE_KEYSTORE_PATH")
-            if (ksPath != null && file(ksPath).exists()) {
+    def ksPath = System.getenv("CREANE_KEYSTORE_PATH")
+    def hasCustomKeystore = ksPath != null && !ksPath.trim().isEmpty() && file(ksPath).exists()
+
+    if (hasCustomKeystore) {
+        signingConfigs {
+            release {
                 storeFile file(ksPath)
                 storePassword System.getenv("CREANE_KEYSTORE_PASSWORD")
                 keyAlias System.getenv("CREANE_KEY_ALIAS")
@@ -33,18 +35,13 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            def ksPath = System.getenv("CREANE_KEYSTORE_PATH")
-            if (ksPath != null && file(ksPath).exists()) {
-                signingConfig signingConfigs.release
-            } else {
-                signingConfig signingConfigs.debug
-            }
+            signingConfig hasCustomKeystore ? signingConfigs.release : signingConfigs.debug
         }
     }
 }
 
 repositories {
-    flatDir {
+    flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
     }
 }
@@ -68,6 +65,6 @@ try {
     if (servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
     }
-} catch (Exception e) {
+} catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }
