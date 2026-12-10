@@ -349,7 +349,14 @@ export function AdminNoticesFeesSection({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void updateNotice(n.id, { pinned: !n.pinned })}
+                  onClick={async () => {
+                    try {
+                      await updateNotice(n.id, { pinned: !n.pinned });
+                      onNotify('info', n.pinned ? 'Notice unpinned.' : 'Notice pinned to top.');
+                    } catch (err) {
+                      onNotify('error', err instanceof Error ? err.message : 'Unable to update notice.');
+                    }
+                  }}
                   className={`p-1.5 rounded-lg ${n.pinned ? 'text-[#EA580C]' : 'text-[#9CA3AF]'}`}
                   aria-label="Pin"
                 >
@@ -357,7 +364,14 @@ export function AdminNoticesFeesSection({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void deleteNotice(n.id)}
+                  onClick={async () => {
+                    try {
+                      await deleteNotice(n.id);
+                      onNotify('info', 'Notice deleted.');
+                    } catch (err) {
+                      onNotify('error', err instanceof Error ? err.message : 'Unable to delete notice.');
+                    }
+                  }}
                   className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-[#E11D48]"
                   aria-label="Delete"
                 >
@@ -383,7 +397,14 @@ export function AdminNoticesFeesSection({
                 {f.status === 'PENDING' ? (
                   <button
                     type="button"
-                    onClick={() => void markFeePaid(f.id, 'CASH_COUNTER')}
+                    onClick={async () => {
+                      try {
+                        await markFeePaid(f.id, 'CASH_COUNTER');
+                        onNotify('success', `Marked fee paid for ${f.studentName}.`);
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Unable to update fee.');
+                      }
+                    }}
                     className="p-1.5 rounded-lg bg-[#ECFDF5] text-[#059669]"
                     aria-label="Mark paid"
                   >
@@ -392,7 +413,14 @@ export function AdminNoticesFeesSection({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => generateFeeReceiptPdf(f, integrations.upiVpa)}
+                    onClick={async () => {
+                      try {
+                        await generateFeeReceiptPdf(f, integrations.upiVpa);
+                        onNotify('success', 'Fee receipt PDF ready.');
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Unable to export fee receipt.');
+                      }
+                    }}
                     className="p-1.5 rounded-lg bg-[#EEF2FF] text-[#312E81]"
                     aria-label="Download PDF"
                   >
@@ -401,7 +429,14 @@ export function AdminNoticesFeesSection({
                 )}
                 <button
                   type="button"
-                  onClick={() => void deleteFeeRecord(f.id)}
+                  onClick={async () => {
+                    try {
+                      await deleteFeeRecord(f.id);
+                      onNotify('info', 'Fee record deleted.');
+                    } catch (err) {
+                      onNotify('error', err instanceof Error ? err.message : 'Unable to delete fee record.');
+                    }
+                  }}
                   className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-[#E11D48]"
                   aria-label="Delete fee"
                 >

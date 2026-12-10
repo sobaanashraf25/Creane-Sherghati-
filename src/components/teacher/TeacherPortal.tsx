@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
 import {
   BookOpen,
   ClipboardCheck,
@@ -6,7 +7,12 @@ import {
   PenSquare,
   UserCircle2,
 } from 'lucide-react';
-import { getSheetsAccessToken, signInWithGoogleForApp } from '../../lib/firebase';
+import {
+  db,
+  getSheetsAccessToken,
+  signInWithGoogleForApp,
+  subscribeSheetsToken,
+} from '../../lib/firebase';
 import {
   recordClassSheetSync,
   subscribeAcademicSettings,
@@ -63,6 +69,7 @@ export function TeacherPortal({
   onSignOut: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
+  const [liveTeacher, setLiveTeacher] = useState<UserAccount>(teacher);
   const [tab, setTab] = useState<TeacherTab>('MY_CLASS');
   const [students, setStudents] = useState<UserAccount[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
@@ -77,13 +84,36 @@ export function TeacherPortal({
   const [integrations, setIntegrations] = useState<IntegrationSettings>({});
 
   // In-memory Google Sheets token (never persisted to storage)
-  const [sheetsToken, setSheetsToken] = useState('');
+  const [sheetsToken, setSheetsToken] = useState(() => getSheetsAccessToken() || '');
   const [pendingSync, setPendingSync] = useState<{
     kind: 'ATTENDANCE' | 'MARKS';
     classSection: string;
     records: AttendanceRecord[] | ExamMark[];
   } | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
+
+  useEffect(() => {
+    setLiveTeacher(teacher);
+  }, [teacher]);
+
+  useEffect(() => {
+    return subscribeSheetsToken((tok) => setSheetsToken(tok || ''));
+  }, []);
+
+  useEffect(() => {
+    if (!teacher.id) return;
+    return onSnapshot(
+      doc(db, 'users', teacher.id),
+      (snap) => {
+        if (!snap.exists()) return;
+        const fresh = { id: snap.id, ...(snap.data() as Omit<UserAccount, 'id'>) };
+        setLiveTeacher(fresh);
+      },
+      () => {
+        // Ignore transient offline snapshot errors
+      }
+    );
+  }, [teacher.id]);
 
   useEffect(() => {
     const unsubs = [
@@ -118,9 +148,9 @@ export function TeacherPortal({
 
   // Strictly enforce assignedClasses only (never leak an unassigned class like 1-A!)
   const assignedClasses = useMemo(() => {
-    const raw = (teacher.assignedClasses || []).map((c) => c.trim()).filter(Boolean);
+    const raw = (liveTeacher.assignedClasses || []).map((c) => c.trim()).filter(Boolean);
     return Array.from(new Set(raw));
-  }, [teacher.assignedClasses]);
+  }, [liveTeacher.assignedClasses]);
 
   const [activeClass, setActiveClass] = useState<string>(assignedClasses[0] || '');
   useEffect(() => {
@@ -283,7 +313,7 @@ export function TeacherPortal({
           <>
             {tab === 'MY_CLASS' && (
               <TeacherMyClassTab
-                teacher={teacher}
+                teacher={liveTeacher}
                 activeClass={activeClass}
                 students={students}
                 leaves={leaves}
@@ -295,7 +325,7 @@ export function TeacherPortal({
 
             {tab === 'ATTENDANCE' && (
               <TeacherAttendanceTab
-                teacher={teacher}
+                teacher={liveTeacher}
                 activeClass={activeClass}
                 assignedClasses={assignedClasses}
                 students={students}
@@ -316,7 +346,7 @@ export function TeacherPortal({
 
             {tab === 'POST' && (
               <TeacherPostTab
-                teacher={teacher}
+                teacher={liveTeacher}
                 activeClass={activeClass}
                 homework={homework}
                 notices={notices}
@@ -328,7 +358,7 @@ export function TeacherPortal({
 
         {tab === 'PROFILE' && (
           <TeacherProfileTab
-            teacher={teacher}
+            teacher={liveTeacher}
             sheetsConnected={Boolean(sheetsToken)}
             hasSheetConfigured={Boolean(activeClassTarget.spreadsheetId)}
             onConnectSheets={() => void handleConnectSheets()}

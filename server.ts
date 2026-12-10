@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,10 +10,210 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+const SUPER_ADMIN_USERNAME = 'ashrafsobaan';
+const SUPER_ADMIN_EMAIL = 'ashrafsobaan@gmail.com';
+const DATA_DIR = path.resolve(__dirname, '.data');
+const ADMIN_AUTH_FILE = path.join(DATA_DIR, 'admin-auth.json');
+
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const SESSION_SECRET =
+  process.env.ADMIN_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+
+interface StoredAdminCredential {
+  version: number;
+  algorithm: 'scrypt';
+  salt: string;
+  hash: string;
+  updatedAt: string;
+}
+
+function hashPasswordScrypt(password: string, saltHex?: string): { salt: string; hash: string } {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+  return { salt, hash: derived.toString('hex') };
+}
+
+function verifyPasswordScrypt(password: string, cred: StoredAdminCredential): boolean {
+  try {
+    const derived = crypto.scryptSync(password, cred.salt, 64, { N: 16384, r: 8, p: 1 });
+    const storedBuf = Buffer.from(cred.hash, 'hex');
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function readAdminCredential(): StoredAdminCredential | null {
+  try {
+    if (!fs.existsSync(ADMIN_AUTH_FILE)) return null;
+    const raw = fs.readFileSync(ADMIN_AUTH_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredAdminCredential>;
+    if (
+      parsed &&
+      parsed.algorithm === 'scrypt' &&
+      typeof parsed.salt === 'string' &&
+      parsed.salt.length >= 16 &&
+      typeof parsed.hash === 'string' &&
+      parsed.hash.length === 128
+    ) {
+      return {
+        version: Number(parsed.version) || 1,
+        algorithm: 'scrypt',
+        salt: parsed.salt,
+        hash: parsed.hash,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAdminCredential(password: string): StoredAdminCredential {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const { salt, hash } = hashPasswordScrypt(password);
+  const record: StoredAdminCredential = {
+    version: 1,
+    algorithm: 'scrypt',
+    salt,
+    hash,
+    updatedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(ADMIN_AUTH_FILE, JSON.stringify(record, null, 2), { mode: 0o600 });
+  return record;
+}
+
+function bootstrapAdminCredentialFromEnv(): void {
+  if (readAdminCredential()) return;
+  const initialFromEnv = process.env.SUPER_ADMIN_INITIAL_PASSWORD?.trim();
+  if (initialFromEnv && initialFromEnv.length >= 6) {
+    writeAdminCredential(initialFromEnv);
+  }
+}
+
+function isSuperAdminIdentifier(raw: string): boolean {
+  const cleaned = raw.trim().toLowerCase();
+  return cleaned === SUPER_ADMIN_USERNAME || cleaned === SUPER_ADMIN_EMAIL;
+}
+
+interface AdminSessionPayload {
+  sub: string;
+  role: 'SUPER_ADMIN';
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+const revokedSessionIds = new Set<string>();
+
+function issueAdminSessionToken(): { token: string; expiresAt: number } {
+  const now = Date.now();
+  const payload: AdminSessionPayload = {
+    sub: SUPER_ADMIN_EMAIL,
+    role: 'SUPER_ADMIN',
+    iat: now,
+    exp: now + SESSION_TTL_MS,
+    jti: crypto.randomBytes(12).toString('hex'),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sigB64 = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return { token: `${payloadB64}.${sigB64}`, expiresAt: payload.exp };
+}
+
+function verifyAdminSessionToken(token: string | undefined): AdminSessionPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sigB64);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8')
+    ) as AdminSessionPayload;
+    if (
+      payload.role !== 'SUPER_ADMIN' ||
+      payload.sub !== SUPER_ADMIN_EMAIL ||
+      typeof payload.exp !== 'number' ||
+      Date.now() > payload.exp ||
+      revokedSessionIds.has(payload.jti)
+    ) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerToken(req: express.Request): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== 'string') return undefined;
+  const m = authHeader.match(/^Bearer\s+(.+)$/i);
+  return m ? m[1].trim() : undefined;
+}
+
+async function verifyGoogleAdminIdToken(idToken: string): Promise<boolean> {
+  if (!idToken || idToken.length > 8192) return false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return false;
+    const data = (await res.json()) as { email?: string; email_verified?: string | boolean };
+    const emailOk = (data.email || '').toLowerCase() === SUPER_ADMIN_EMAIL;
+    const verifiedOk = data.email_verified === true || data.email_verified === 'true';
+    return emailOk && verifiedOk;
+  } catch {
+    return false;
+  }
+}
+
+const loginRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkLoginRateLimit(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const bucket = loginRateBuckets.get(ip);
+  if (!bucket || now > bucket.resetAt) {
+    loginRateBuckets.set(ip, { count: 1, resetAt: now + 15 * 60_000 });
+    return { allowed: true };
+  }
+  if (bucket.count >= 10) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)) };
+  }
+  bucket.count += 1;
+  return { allowed: true };
+}
+
+function resetLoginRateLimit(ip: string): void {
+  loginRateBuckets.delete(ip);
+}
+
+function getClientIp(req: express.Request): string {
+  return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
+    .split(',')[0]
+    .trim();
+}
+
 function isBlockedHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!h || h.includes(':')) {
-    // Block all IPv6 literals (including ::1, ::ffff:127.0.0.1, fc00::/7, fe80::/10)
     return true;
   }
   if (
@@ -30,7 +231,6 @@ function isBlockedHost(hostname: string): boolean {
   ) {
     return true;
   }
-  // Block decimal/octal/hex obfuscated IP literals (e.g. 2130706433, 0x7f000001, 0177.0.0.1)
   if (/^(0x[0-9a-f]+|\d+)$/i.test(h) || /^0\d+\./.test(h)) {
     return true;
   }
@@ -39,7 +239,6 @@ function isBlockedHost(hostname: string): boolean {
     const oct = Number(m172[1]);
     if (oct >= 16 && oct <= 31) return true;
   }
-  // Require a valid public domain with a dot
   if (!h.includes('.')) return true;
   return false;
 }
@@ -110,9 +309,7 @@ async function handleAbsenteeWebhook(req: express.Request, res: express.Response
       return res.status(403).json({ error: 'Missing required request verification header.' });
     }
 
-    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
-      .split(',')[0]
-      .trim();
+    const clientIp = getClientIp(req);
     if (!checkWebhookRateLimit(clientIp)) {
       return res.status(429).json({ error: 'Too many webhook requests. Please wait a minute.' });
     }
@@ -206,6 +403,8 @@ async function handleAbsenteeWebhook(req: express.Request, res: express.Response
 }
 
 async function startServer() {
+  bootstrapAdminCredentialFromEnv();
+
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '512kb' }));
@@ -240,6 +439,166 @@ async function startServer() {
 
   app.get('/api/sheets/health', (_req, res) => {
     res.json({ ok: true, service: 'google-sheets-client-oauth', schoolCode: 'CREANE01' });
+  });
+
+  // --- Super Admin Scrypt Password Auth Endpoints ---
+  app.get('/api/admin/auth/status', (_req, res) => {
+    const cred = readAdminCredential();
+    res.json({
+      ok: true,
+      initialized: Boolean(cred),
+      username: SUPER_ADMIN_USERNAME,
+      email: SUPER_ADMIN_EMAIL,
+      updatedAt: cred?.updatedAt || null,
+    });
+  });
+
+  app.post('/api/admin/auth/setup', (req, res) => {
+    if (req.headers['x-requested-with'] !== 'CreaneSchool') {
+      return res.status(403).json({ error: 'Missing required request verification header.' });
+    }
+    const existing = readAdminCredential();
+    if (existing) {
+      return res.status(409).json({
+        error: 'Super Admin password is already configured. Please sign in to change it.',
+      });
+    }
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || !isSuperAdminIdentifier(username)) {
+      return res.status(403).json({ error: 'Username must match the authorized Super Admin account.' });
+    }
+    if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+    }
+    const saved = writeAdminCredential(password);
+    const session = issueAdminSessionToken();
+    return res.json({
+      ok: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      updatedAt: saved.updatedAt,
+    });
+  });
+
+  app.post('/api/admin/auth/login', (req, res) => {
+    if (req.headers['x-requested-with'] !== 'CreaneSchool') {
+      return res.status(403).json({ error: 'Missing required request verification header.' });
+    }
+    const ip = getClientIp(req);
+    const limitCheck = checkLoginRateLimit(ip);
+    if (!limitCheck.allowed) {
+      return res.status(429).json({
+        error: `Too many sign-in attempts. Please wait ${limitCheck.retryAfterSec} seconds and try again.`,
+      });
+    }
+
+    const cred = readAdminCredential();
+    if (!cred) {
+      return res.status(400).json({
+        error: 'Admin password has not been set up yet. Create your password below.',
+        code: 'NOT_INITIALIZED',
+      });
+    }
+
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+      return res.status(400).json({ error: 'Enter your Super Admin username and password.' });
+    }
+
+    const validUser = isSuperAdminIdentifier(username);
+    const validPass = verifyPasswordScrypt(password, cred);
+    if (!validUser || !validPass) {
+      return res.status(401).json({ error: 'Invalid Super Admin username or password.' });
+    }
+
+    resetLoginRateLimit(ip);
+    const session = issueAdminSessionToken();
+    return res.json({
+      ok: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      username: SUPER_ADMIN_USERNAME,
+      email: SUPER_ADMIN_EMAIL,
+      updatedAt: cred.updatedAt,
+    });
+  });
+
+  app.get('/api/admin/auth/verify', (req, res) => {
+    const token = extractBearerToken(req);
+    const payload = verifyAdminSessionToken(token);
+    if (!payload) {
+      return res.status(401).json({ ok: false, error: 'Session expired or invalid.' });
+    }
+    return res.json({
+      ok: true,
+      email: payload.sub,
+      expiresAt: payload.exp,
+    });
+  });
+
+  app.post('/api/admin/auth/change-password', async (req, res) => {
+    if (req.headers['x-requested-with'] !== 'CreaneSchool') {
+      return res.status(403).json({ error: 'Missing required request verification header.' });
+    }
+
+    const { currentPassword, newPassword, googleIdToken } = req.body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
+      return res.status(400).json({ error: 'New password must be between 6 and 128 characters.' });
+    }
+
+    const bearer = extractBearerToken(req);
+    const sessionPayload = verifyAdminSessionToken(bearer);
+    const googleVerified =
+      typeof googleIdToken === 'string' && googleIdToken.length > 20
+        ? await verifyGoogleAdminIdToken(googleIdToken)
+        : false;
+
+    if (!sessionPayload && !googleVerified) {
+      return res.status(401).json({
+        error: 'Super Admin authentication required to change password. Please sign in again.',
+      });
+    }
+
+    const existing = readAdminCredential();
+    if (existing) {
+      // If authenticated via password session (not Google override), require current password match
+      if (!googleVerified) {
+        if (typeof currentPassword !== 'string' || !currentPassword) {
+          return res.status(400).json({ error: 'Enter your current password to confirm the change.' });
+        }
+        if (!verifyPasswordScrypt(currentPassword, existing)) {
+          return res.status(401).json({ error: 'Current password is incorrect.' });
+        }
+      } else if (typeof currentPassword === 'string' && currentPassword.length > 0) {
+        // If Google-signed-in user also typed current password, still verify it
+        if (!verifyPasswordScrypt(currentPassword, existing)) {
+          return res.status(401).json({ error: 'Current password is incorrect.' });
+        }
+      }
+    }
+
+    if (sessionPayload) {
+      revokedSessionIds.add(sessionPayload.jti);
+    }
+
+    const saved = writeAdminCredential(newPassword);
+    const freshSession = issueAdminSessionToken();
+    return res.json({
+      ok: true,
+      token: freshSession.token,
+      expiresAt: freshSession.expiresAt,
+      updatedAt: saved.updatedAt,
+      message: 'Super Admin password updated successfully.',
+    });
+  });
+
+  app.post('/api/admin/auth/logout', (req, res) => {
+    const bearer = extractBearerToken(req);
+    const payload = verifyAdminSessionToken(bearer);
+    if (payload) {
+      revokedSessionIds.add(payload.jti);
+    }
+    return res.json({ ok: true });
   });
 
   app.post('/api/whatsapp/absentee-alert', handleAbsenteeWebhook);

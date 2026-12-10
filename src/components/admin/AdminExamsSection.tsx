@@ -299,9 +299,14 @@ export function AdminExamsSection({
                     {existing && (
                       <button
                         type="button"
-                        onClick={() =>
-                          generateReportCardPdf(stu, existing, publishedTerms.includes(selectedTerm))
-                        }
+                        onClick={async () => {
+                          try {
+                            await generateReportCardPdf(stu, existing, publishedTerms.includes(selectedTerm));
+                            onNotify('success', `Report card PDF ready for ${stu.fullName}.`);
+                          } catch (err) {
+                            onNotify('error', err instanceof Error ? err.message : 'Unable to generate PDF.');
+                          }
+                        }}
                         className="h-9 px-3 rounded-xl bg-white border border-black/[0.08] text-xs font-bold text-[#52A656] inline-flex items-center gap-1.5 hover:bg-[#ECF7ED]"
                       >
                         <Download className="w-3.5 h-3.5" />

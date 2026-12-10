@@ -370,7 +370,14 @@ export function PrincipalApprovalsTab({
                     {fee.status === 'PAID' && (
                       <button
                         type="button"
-                        onClick={() => generateFeeReceiptPdf(fee, integrations.upiVpa)}
+                        onClick={async () => {
+                          try {
+                            await generateFeeReceiptPdf(fee, integrations.upiVpa);
+                            onNotify('success', 'Fee receipt PDF ready.');
+                          } catch (err) {
+                            onNotify('error', err instanceof Error ? err.message : 'Unable to download receipt.');
+                          }
+                        }}
                         aria-label="Download fee receipt PDF"
                         className="p-2 rounded-xl bg-[#ECFDF5] text-[#059669]"
                       >

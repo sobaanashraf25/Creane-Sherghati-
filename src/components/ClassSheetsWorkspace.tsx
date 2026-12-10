@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   CheckCircle2,
@@ -15,7 +15,11 @@ import {
   Table2,
   Users,
 } from 'lucide-react';
-import { getSheetsAccessToken, signInWithGoogleForApp } from '../lib/firebase';
+import {
+  getSheetsAccessToken,
+  signInWithGoogleForApp,
+  subscribeSheetsToken,
+} from '../lib/firebase';
 import {
   appendAuditLog,
   recordClassSheetSync,
@@ -49,6 +53,7 @@ import {
   type IntegrationSettings,
   type UserAccount,
 } from '../types/school';
+import { ConfirmActionModal } from './SharedUI';
 
 type SheetTableKind = 'STUDENTS' | 'ATTENDANCE' | 'MARKS';
 
@@ -83,6 +88,13 @@ export function ClassSheetsWorkspace({
   const [busy, setBusy] = useState(false);
   const [sheetUrlDraft, setSheetUrlDraft] = useState('');
   const [revealedAadhaarIds, setRevealedAadhaarIds] = useState<Record<string, boolean>>({});
+  const [confirmAction, setConfirmAction] = useState<
+    null | { title: string; desc: string; confirmLabel: string; run: () => Promise<void> }
+  >(null);
+
+  useEffect(() => {
+    return subscribeSheetsToken((tok) => setSheetsToken(tok || ''));
+  }, []);
 
   const activeClass = useMemo(() => {
     if (selectedClass && classSections.includes(selectedClass)) return selectedClass;
@@ -200,45 +212,45 @@ export function ClassSheetsWorkspace({
     }
   };
 
-  const handleCreateDedicatedSheet = async () => {
+  const handleCreateDedicatedSheet = () => {
     if (role !== 'SUPER_ADMIN' || !activeClass) return;
-    setBusy(true);
-    try {
-      const tok = await ensureToken();
-      const created = await createDedicatedClassSpreadsheet(activeClass, tok);
-      await saveClassSheetConfig({
-        classSection: activeClass,
-        classTeacherId: activeTeacherInfo?.id || '',
-        classTeacherName: activeTeacherInfo?.name || '',
-        googleSheetId: created.spreadsheetId,
-        attendanceTab: created.attendanceTab,
-        examMarksTab: created.examMarksTab,
-        studentRosterTab: created.studentRosterTab,
-        lastSyncedAt: new Date().toISOString(),
-        lastSyncedBy: actorId,
-      });
-      await Promise.all([
-        syncClassRosterToSheet(created.spreadsheetId, activeClass, created.studentRosterTab, classStudents, tok),
-        syncAttendanceRowsToSheet(created.spreadsheetId, created.attendanceTab, classAttendance, tok, activeClass),
-        syncExamMarksRowsToSheet(created.spreadsheetId, created.examMarksTab, classMarks, tok, activeClass),
-      ]);
-      await appendAuditLog({
-        action: 'CREATE_CLASS_SHEET',
-        actorId: SUPER_ADMIN_EMAIL,
-        actorRole: 'SUPER_ADMIN',
-        targetType: 'classSheet',
-        targetId: activeClass,
-        summary: `Auto-created dedicated Google Sheet for Class ${activeClass} with isolated tabs`,
-      });
-      onNotify('success', `Created & synced dedicated sheet for Class ${activeClass}.`);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Unable to create class sheet.');
-    } finally {
-      setBusy(false);
-    }
+    setConfirmAction({
+      title: `Create Dedicated Google Sheet for Class ${activeClass}?`,
+      desc: `This creates a brand-new Google Spreadsheet in your Google Drive strictly for Class ${activeClass} and writes ${classStudents.length} student(s), ${classAttendance.length} attendance row(s), and ${classMarks.length} exam mark row(s).`,
+      confirmLabel: 'Create & Sync Sheet',
+      run: async () => {
+        const tok = await ensureToken();
+        const created = await createDedicatedClassSpreadsheet(activeClass, tok);
+        await saveClassSheetConfig({
+          classSection: activeClass,
+          classTeacherId: activeTeacherInfo?.id || '',
+          classTeacherName: activeTeacherInfo?.name || '',
+          googleSheetId: created.spreadsheetId,
+          attendanceTab: created.attendanceTab,
+          examMarksTab: created.examMarksTab,
+          studentRosterTab: created.studentRosterTab,
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncedBy: actorId,
+        });
+        await Promise.all([
+          syncClassRosterToSheet(created.spreadsheetId, activeClass, created.studentRosterTab, classStudents, tok),
+          syncAttendanceRowsToSheet(created.spreadsheetId, created.attendanceTab, classAttendance, tok, activeClass),
+          syncExamMarksRowsToSheet(created.spreadsheetId, created.examMarksTab, classMarks, tok, activeClass),
+        ]);
+        await appendAuditLog({
+          action: 'CREATE_CLASS_SHEET',
+          actorId: SUPER_ADMIN_EMAIL,
+          actorRole: 'SUPER_ADMIN',
+          targetType: 'classSheet',
+          targetId: activeClass,
+          summary: `Auto-created dedicated Google Sheet for Class ${activeClass} with isolated tabs`,
+        });
+        onNotify('success', `Created & synced dedicated sheet for Class ${activeClass}.`);
+      },
+    });
   };
 
-  const handlePushClassToGoogleSheet = async () => {
+  const handlePushClassToGoogleSheet = () => {
     if (!activeClass) return;
     if (!activeTarget.spreadsheetId) {
       onNotify(
@@ -249,50 +261,50 @@ export function ClassSheetsWorkspace({
       );
       return;
     }
-    setBusy(true);
-    try {
-      const tok = await ensureToken();
-      const [rosterCount, attCount, marksCount] = await Promise.all([
-        syncClassRosterToSheet(
-          activeTarget.spreadsheetId,
-          activeClass,
-          activeTarget.studentRosterTab,
-          classStudents,
-          tok
-        ),
-        syncAttendanceRowsToSheet(
-          activeTarget.spreadsheetId,
-          activeTarget.attendanceTab,
-          classAttendance,
-          tok,
-          activeClass
-        ),
-        syncExamMarksRowsToSheet(
-          activeTarget.spreadsheetId,
-          activeTarget.examMarksTab,
-          classMarks,
-          tok,
-          activeClass
-        ),
-      ]);
-      await recordClassSheetSync(activeClass, actorId);
-      await appendAuditLog({
-        action: 'SYNC_CLASS_SHEET',
-        actorId,
-        actorRole: role,
-        targetType: 'classSheet',
-        targetId: activeClass,
-        summary: `Synced Class ${activeClass} isolated sheet (${rosterCount} students, ${attCount} attendance, ${marksCount} marks)`,
-      });
-      onNotify(
-        'success',
-        `Class ${activeClass} synced (${rosterCount} students, ${attCount} attendance, ${marksCount} marks) — zero overlap with other classes.`
-      );
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Class sheet sync failed.');
-    } finally {
-      setBusy(false);
-    }
+    setConfirmAction({
+      title: `Sync Class ${activeClass} to Google Sheets?`,
+      desc: `Write ${classStudents.length} student(s), ${classAttendance.length} attendance row(s), and ${classMarks.length} exam mark row(s) strictly to tabs "${activeTarget.studentRosterTab}", "${activeTarget.attendanceTab}", and "${activeTarget.examMarksTab}" (zero overlap with other classes).`,
+      confirmLabel: `Sync Class ${activeClass}`,
+      run: async () => {
+        const tok = await ensureToken();
+        const [rosterCount, attCount, marksCount] = await Promise.all([
+          syncClassRosterToSheet(
+            activeTarget.spreadsheetId,
+            activeClass,
+            activeTarget.studentRosterTab,
+            classStudents,
+            tok
+          ),
+          syncAttendanceRowsToSheet(
+            activeTarget.spreadsheetId,
+            activeTarget.attendanceTab,
+            classAttendance,
+            tok,
+            activeClass
+          ),
+          syncExamMarksRowsToSheet(
+            activeTarget.spreadsheetId,
+            activeTarget.examMarksTab,
+            classMarks,
+            tok,
+            activeClass
+          ),
+        ]);
+        await recordClassSheetSync(activeClass, actorId);
+        await appendAuditLog({
+          action: 'SYNC_CLASS_SHEET',
+          actorId,
+          actorRole: role,
+          targetType: 'classSheet',
+          targetId: activeClass,
+          summary: `Synced Class ${activeClass} isolated sheet (${rosterCount} students, ${attCount} attendance, ${marksCount} marks)`,
+        });
+        onNotify(
+          'success',
+          `Class ${activeClass} synced (${rosterCount} students, ${attCount} attendance, ${marksCount} marks) — zero overlap with other classes.`
+        );
+      },
+    });
   };
 
   const handlePullClassFromGoogleSheet = async () => {
@@ -825,6 +837,27 @@ export function ClassSheetsWorkspace({
           </div>
         )}
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title || ''}
+        description={confirmAction?.desc || ''}
+        confirmLabel={confirmAction?.confirmLabel || 'Proceed'}
+        busy={busy}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          setBusy(true);
+          try {
+            await confirmAction.run();
+            setConfirmAction(null);
+          } catch (err) {
+            onNotify('error', err instanceof Error ? err.message : 'Google Sheets operation failed.');
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -307,9 +307,14 @@ export function AdminTeachersSection({
                   <button
                     type="button"
                     onClick={async () => {
-                      const nextPin = generatePin(4);
-                      await patchUserAccount(t.id, { pinOrPassword: nextPin });
-                      onOpenSlip({ ...t, pinOrPassword: nextPin });
+                      try {
+                        const nextPin = generatePin(4);
+                        await patchUserAccount(t.id, { pinOrPassword: nextPin });
+                        onOpenSlip({ ...t, pinOrPassword: nextPin });
+                        onNotify('success', `PIN reset for ${t.fullName}.`);
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Unable to reset Teacher PIN.');
+                      }
                     }}
                     aria-label="Reset PIN"
                     className="p-2 rounded-xl bg-[#FAF9F6] text-[#4B5563]"
@@ -318,7 +323,14 @@ export function AdminTeachersSection({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void patchUserAccount(t.id, { active: !t.active })}
+                    onClick={async () => {
+                      try {
+                        await patchUserAccount(t.id, { active: !t.active });
+                        onNotify('info', `${t.fullName} ${t.active ? 'deactivated' : 'activated'}.`);
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Unable to update Teacher status.');
+                      }
+                    }}
                     aria-label="Toggle active"
                     className="p-2 rounded-xl bg-[#FAF9F6] text-[#4B5563]"
                   >
@@ -326,7 +338,14 @@ export function AdminTeachersSection({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void deleteUserAccount(t.id)}
+                    onClick={async () => {
+                      try {
+                        await deleteUserAccount(t.id);
+                        onNotify('info', `Deleted Teacher ${t.fullName}.`);
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Unable to delete Teacher.');
+                      }
+                    }}
                     aria-label="Delete teacher"
                     className="p-2 rounded-xl bg-[#FFF1F2] text-[#E11D48]"
                   >

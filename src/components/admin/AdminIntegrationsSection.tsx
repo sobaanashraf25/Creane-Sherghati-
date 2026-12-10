@@ -1,14 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import {
   BellRing,
+  CheckCircle2,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
+  KeyRound,
+  Loader2,
   Plus,
   RefreshCw,
   Save,
   ShieldCheck,
 } from 'lucide-react';
-import { triggerAbsenteeWebhook } from '../../lib/apiClient';
-import { getSheetsAccessToken, signInWithGoogleForApp } from '../../lib/firebase';
+import {
+  changeAdminPassword,
+  fetchAdminAuthStatus,
+  triggerAbsenteeWebhook,
+} from '../../lib/apiClient';
+import {
+  getFirebaseAdminIdToken,
+  getSheetsAccessToken,
+  signInWithGoogleForApp,
+  subscribeSheetsToken,
+} from '../../lib/firebase';
 import {
   appendAuditLog,
   saveAttendanceBatch,
@@ -18,17 +32,20 @@ import {
 import {
   createSchoolSpreadsheet,
   extractSpreadsheetId,
+  fetchSpreadsheetMetadata,
   initializeSheetHeaders,
   readAttendanceFromSheet,
   readExamMarksFromSheet,
   syncAttendanceRowsToSheet,
   syncExamMarksRowsToSheet,
+  type SpreadsheetMetadata,
 } from '../../lib/googleSheets';
 import { getTodayIST } from '../../lib/pdfAndWhatsApp';
 import {
   SCHOOL_CODE,
   SCHOOL_NAME,
   SUPER_ADMIN_EMAIL,
+  SUPER_ADMIN_USERNAME,
   type AttendanceRecord,
   type AuditLog,
   type ClassRoutine,
@@ -38,9 +55,10 @@ import {
   type UserAccount,
 } from '../../types/school';
 import { ClassSheetsWorkspace } from '../ClassSheetsWorkspace';
-import { ConfirmActionModal } from '../SharedUI';
+import { ConfirmActionModal, GoogleSignInButton } from '../SharedUI';
 
 export function AdminIntegrationsSection({
+  isGoogleAdmin,
   classSections,
   teachers,
   students,
@@ -52,6 +70,7 @@ export function AdminIntegrationsSection({
   auditLogs,
   onNotify,
 }: {
+  isGoogleAdmin: boolean;
   classSections: string[];
   teachers: UserAccount[];
   students: UserAccount[];
@@ -69,10 +88,38 @@ export function AdminIntegrationsSection({
   const [upiVpa, setUpiVpa] = useState(integrations.upiVpa || 'creaneschool@sbi');
   const [webhookUrl, setWebhookUrl] = useState(integrations.absenteeWebhookUrl || '');
   const [sheetsToken, setSheetsToken] = useState(() => getSheetsAccessToken() || '');
+  const [verifiedSheetMeta, setVerifiedSheetMeta] = useState<SpreadsheetMetadata | null>(null);
+  const [connectingSheets, setConnectingSheets] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<
     null | { title: string; desc: string; run: () => Promise<void> }
   >(null);
+
+  // In-app Admin Password Change state
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
+  const [showPwdFields, setShowPwdFields] = useState(false);
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdUpdatedAt, setPwdUpdatedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeSheetsToken((tok) => setSheetsToken(tok || ''));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminAuthStatus()
+      .then((res) => {
+        if (active && res.updatedAt) setPwdUpdatedAt(res.updatedAt);
+      })
+      .catch(() => {
+        // ignore
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setSheetInput(integrations.googleSheetId || '');
@@ -92,6 +139,86 @@ export function AdminIntegrationsSection({
     const { accessToken } = await signInWithGoogleForApp();
     setSheetsToken(accessToken);
     return accessToken;
+  };
+
+  const handleConnectGoogleSheets = async () => {
+    setConnectingSheets(true);
+    try {
+      const { accessToken } = await signInWithGoogleForApp();
+      setSheetsToken(accessToken);
+      onNotify('success', 'Google Sheets connected for this session.');
+      const cleanId = extractSpreadsheetId(sheetInput);
+      if (cleanId) {
+        const meta = await fetchSpreadsheetMetadata(cleanId, accessToken).catch(() => null);
+        if (meta) setVerifiedSheetMeta(meta);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to connect Google Sheets.');
+    } finally {
+      setConnectingSheets(false);
+    }
+  };
+
+  const handleVerifyMasterSheet = async () => {
+    const cleanId = extractSpreadsheetId(sheetInput);
+    if (!cleanId) {
+      onNotify('error', 'Enter a Google Sheet URL or ID first, or click Auto-Create Sheet.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const tok = await ensureToken();
+      const meta = await fetchSpreadsheetMetadata(cleanId, tok);
+      setVerifiedSheetMeta(meta);
+      onNotify('success', `Verified "${meta.title}" (${meta.sheets.length} tab${meta.sheets.length === 1 ? '' : 's'}).`);
+    } catch (err) {
+      setVerifiedSheetMeta(null);
+      onNotify('error', err instanceof Error ? err.message : 'Could not verify Google Sheet.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangeAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isGoogleAdmin && !currentPwd) {
+      onNotify('error', 'Enter your current Super Admin password.');
+      return;
+    }
+    if (newPwd.length < 6) {
+      onNotify('error', 'New password must be at least 6 characters.');
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      onNotify('error', 'New password and confirmation do not match.');
+      return;
+    }
+
+    setPwdBusy(true);
+    try {
+      const googleIdToken = isGoogleAdmin ? (await getFirebaseAdminIdToken()) || undefined : undefined;
+      const res = await changeAdminPassword({
+        currentPassword: currentPwd || undefined,
+        newPassword: newPwd,
+        googleIdToken,
+      });
+      if (res.updatedAt) setPwdUpdatedAt(res.updatedAt);
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmPwd('');
+      await appendAuditLog({
+        action: 'CHANGE_ADMIN_PASSWORD',
+        actorId: SUPER_ADMIN_EMAIL,
+        actorRole: 'SUPER_ADMIN',
+        targetType: 'security',
+        summary: 'Super Admin login password updated in-app',
+      });
+      onNotify('success', res.message || 'Super Admin password changed successfully.');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to change admin password.');
+    } finally {
+      setPwdBusy(false);
+    }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -128,6 +255,18 @@ export function AdminIntegrationsSection({
           examMarksTab: examMarksTab.trim() || 'ExamMarks',
         });
         setSheetInput(created.spreadsheetId);
+        setVerifiedSheetMeta({
+          title: created.title,
+          sheets: [attendanceTab.trim() || 'Attendance', examMarksTab.trim() || 'ExamMarks'],
+        });
+        await appendAuditLog({
+          action: 'CREATE_MASTER_SHEET',
+          actorId: SUPER_ADMIN_EMAIL,
+          actorRole: 'SUPER_ADMIN',
+          targetType: 'integrations',
+          targetId: created.spreadsheetId,
+          summary: `Created school master Google Sheet "${created.title}"`,
+        });
         onNotify('success', `Created & connected "${created.title}".`);
       },
     });
@@ -215,6 +354,143 @@ export function AdminIntegrationsSection({
 
   return (
     <div className="space-y-6">
+      {/* Admin Password Change + Google Sheets Connection Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Super Admin Password Management */}
+        <form onSubmit={handleChangeAdminPassword} className="card-soft p-6 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-2xl bg-[#EEF2FF] text-[#312E81] flex items-center justify-center shrink-0">
+                <KeyRound className="w-4 h-4" />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-[#111827]">Super Admin Password</h3>
+                <p className="text-xs text-[#6B7280]">
+                  Login ID: <span className="font-mono font-semibold text-[#111827]">{SUPER_ADMIN_USERNAME}</span>
+                  {pwdUpdatedAt && (
+                    <>
+                      {' · '}Updated{' '}
+                      {new Date(pwdUpdatedAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPwdFields((v) => !v)}
+              className="p-2 rounded-xl bg-[#FAF9F6] text-[#6B7280] hover:text-[#111827]"
+              aria-label={showPwdFields ? 'Hide passwords' : 'Show passwords'}
+            >
+              {showPwdFields ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="space-y-2.5">
+            <input
+              type={showPwdFields ? 'text' : 'password'}
+              value={currentPwd}
+              onChange={(e) => setCurrentPwd(e.target.value)}
+              autoComplete="current-password"
+              placeholder={
+                isGoogleAdmin
+                  ? 'Current password (optional when signed in with Google)'
+                  : 'Current Super Admin password'
+              }
+              className="w-full h-11 px-4 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs font-medium text-[#111827]"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type={showPwdFields ? 'text' : 'password'}
+                value={newPwd}
+                onChange={(e) => setNewPwd(e.target.value)}
+                autoComplete="new-password"
+                placeholder="New password (min 6 chars)"
+                className="h-11 px-4 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs font-medium text-[#111827]"
+              />
+              <input
+                type={showPwdFields ? 'text' : 'password'}
+                value={confirmPwd}
+                onChange={(e) => setConfirmPwd(e.target.value)}
+                autoComplete="new-password"
+                placeholder="Confirm new password"
+                className="h-11 px-4 rounded-xl bg-[#FAF9F6] border border-black/[0.08] text-xs font-medium text-[#111827]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={pwdBusy}
+            className="h-11 px-5 rounded-xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
+          >
+            {pwdBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+            <span>{pwdBusy ? 'Updating Password…' : 'Update Admin Password'}</span>
+          </button>
+        </form>
+
+        {/* Google Sheets Account Connection Card */}
+        <section className="card-soft p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-2xl bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-[#111827]">Google Sheets Connection</h3>
+                  <p className="text-xs text-[#6B7280]">
+                    {sheetsToken
+                      ? 'Connected for this session — Auto-Create, Push & Pull are ready.'
+                      : 'Connect your Google account to create and sync live Google Spreadsheets.'}
+                  </p>
+                </div>
+              </div>
+              {sheetsToken && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFDF5] text-[#059669] text-[11px] font-bold shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Connected</span>
+                </span>
+              )}
+            </div>
+
+            {verifiedSheetMeta && (
+              <div className="p-3 rounded-xl bg-[#ECFDF5]/70 border border-[#A7F3D0] text-xs space-y-1">
+                <p className="font-bold text-[#065F46] truncate">
+                  Active Sheet: {verifiedSheetMeta.title}
+                </p>
+                <p className="text-[11px] text-[#047857] truncate">
+                  Tabs: {verifiedSheetMeta.sheets.join(' · ') || 'None'}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <GoogleSignInButton
+              onClick={() => void handleConnectGoogleSheets()}
+              disabled={connectingSheets}
+              label={sheetsToken ? 'Reconnect Google Sheets' : 'Connect Google Sheets'}
+              className="flex-1 min-w-[200px]"
+            />
+            {extractSpreadsheetId(sheetInput) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleVerifyMasterSheet()}
+                className="h-12 px-4 rounded-2xl bg-[#FAF9F6] border border-black/[0.08] hover:border-[#059669]/40 text-xs font-bold text-[#111827] whitespace-nowrap"
+              >
+                Verify Sheet
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+
       {/* Per-Class Isolated Sheets Master Workspace (Admin sees & configures ALL classes) */}
       <ClassSheetsWorkspace
         role="SUPER_ADMIN"

@@ -1,3 +1,4 @@
+import { clearSheetsAccessToken } from './firebase';
 import { saveOrShareFileBlob } from './platform';
 import {
   getIsolatedClassTabs,
@@ -167,6 +168,7 @@ async function sheetsFetch(url: string, accessToken: string, init?: RequestInit)
       // keep raw snippet
     }
     if (res.status === 401) {
+      clearSheetsAccessToken();
       throw new Error('Google Sheets session expired. Please click "Connect Google Sheets" again.');
     }
     if (res.status === 403) {
@@ -319,7 +321,7 @@ async function clearTabRange(
   endCol: string,
   accessToken: string
 ): Promise<void> {
-  const range = encodeURIComponent(`${quoteTab(tabName)}!A1:${endCol}5000`);
+  const range = encodeURIComponent(`${quoteTab(tabName)}!A:${endCol}`);
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}:clear`,
     accessToken,
@@ -364,7 +366,7 @@ export async function readAttendanceFromSheet(
   expectedClassSection?: string
 ): Promise<Omit<AttendanceRecord, 'id' | 'markedBy' | 'updatedAt'>[]> {
   const spreadsheetId = extractSpreadsheetId(spreadsheetIdOrUrl);
-  const range = encodeURIComponent(`${quoteTab(tabName)}!A2:G2000`);
+  const range = encodeURIComponent(`${quoteTab(tabName)}!A2:G`);
   const data = await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}`,
     accessToken
@@ -443,7 +445,7 @@ export async function syncAttendanceRowsToSheet(
   const values = [ATTENDANCE_HEADERS, ...sortedRows];
 
   await clearTabRange(spreadsheetId, safeTab, 'G', accessToken);
-  const range = encodeURIComponent(`${quoteTab(safeTab)}!A1:G${values.length}`);
+  const range = encodeURIComponent(`${quoteTab(safeTab)}!A1`);
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}?valueInputOption=RAW`,
     accessToken,
@@ -462,7 +464,7 @@ export async function readExamMarksFromSheet(
   expectedClassSection?: string
 ): Promise<Omit<ExamMark, 'id' | 'updatedBy' | 'updatedAt'>[]> {
   const spreadsheetId = extractSpreadsheetId(spreadsheetIdOrUrl);
-  const range = encodeURIComponent(`${quoteTab(tabName)}!A2:M2000`);
+  const range = encodeURIComponent(`${quoteTab(tabName)}!A2:M`);
   const data = await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}`,
     accessToken
@@ -550,7 +552,7 @@ export async function syncExamMarksRowsToSheet(
 
   const values = [EXAM_MARKS_HEADERS, ...Array.from(rowMap.values())];
   await clearTabRange(spreadsheetId, safeTab, 'M', accessToken);
-  const range = encodeURIComponent(`${quoteTab(safeTab)}!A1:M${values.length}`);
+  const range = encodeURIComponent(`${quoteTab(safeTab)}!A1`);
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}?valueInputOption=RAW`,
     accessToken,
@@ -599,7 +601,7 @@ export async function syncClassRosterToSheet(
 
   const values = [STUDENT_ROSTER_HEADERS, ...rows];
   await clearTabRange(spreadsheetId, safeTab, 'P', accessToken);
-  const range = encodeURIComponent(`${quoteTab(safeTab)}!A1:P${values.length}`);
+  const range = encodeURIComponent(`${quoteTab(safeTab)}!A1`);
   await sheetsFetch(
     `${SHEETS_API_BASE}/${encodeURIComponent(spreadsheetId)}/values/${range}?valueInputOption=RAW`,
     accessToken,

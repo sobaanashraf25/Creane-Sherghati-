@@ -1,18 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Monitor,
   ShieldCheck,
 } from 'lucide-react';
 import {
+  fetchAdminAuthStatus,
+  loginAdminWithPassword,
+  setupAdminPassword,
+} from '../../lib/apiClient';
+import {
   getDeviceId,
   getDeviceLabel,
-  registerSuperAdminWithEmailPassword,
-  signInSuperAdminWithEmailPassword,
   signInWithGoogleForApp,
   signOutFirebaseUser,
 } from '../../lib/firebase';
@@ -36,17 +40,40 @@ export function AdminAuthGate({
 }) {
   const [username, setUsername] = useState(SUPER_ADMIN_USERNAME);
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(true);
   const [showPwd, setShowPwd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const handlePasswordSignIn = async (e: React.FormEvent) => {
+  useEffect(() => {
+    let active = true;
+    void fetchAdminAuthStatus()
+      .then((res) => {
+        if (!active) return;
+        setNeedsSetup(!res.initialized);
+      })
+      .catch(() => {
+        if (!active) return;
+        setNeedsSetup(false);
+      })
+      .finally(() => {
+        if (active) setCheckingStatus(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (!username.trim() || !password) {
       setError('Enter your Super Admin username/email and password.');
       return;
     }
+
     const normalizedInput = username.trim().toLowerCase();
     const resolvedEmail = normalizedInput.includes('@')
       ? normalizedInput
@@ -55,23 +82,40 @@ export function AdminAuthGate({
       setError('This account is not authorized for Super Admin access.');
       return;
     }
+
+    if (needsSetup) {
+      if (password.length < 6) {
+        setError('Choose a password with at least 6 characters.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match.');
+        return;
+      }
+      setBusy(true);
+      try {
+        await setupAdminPassword(username.trim(), password);
+        onNotify('success', 'Super Admin password created and signed in.');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to create Super Admin password.');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     setBusy(true);
     try {
-      await signInSuperAdminWithEmailPassword(resolvedEmail, password);
+      await loginAdminWithPassword(username.trim(), password);
       onNotify('success', 'Signed in to Super Admin Console.');
     } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/user-not-found') {
-        try {
-          await registerSuperAdminWithEmailPassword(resolvedEmail, password);
-          onNotify('success', 'Super Admin account initialized and signed in.');
-          return;
-        } catch (regErr) {
-          setError(regErr instanceof Error ? regErr.message : 'Unable to register Super Admin.');
-          return;
-        }
+      const code = (err as { code?: string })?.code;
+      if (code === 'NOT_INITIALIZED') {
+        setNeedsSetup(true);
+        setError('Create your Super Admin password below to continue.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Sign-in failed.');
       }
-      setError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
       setBusy(false);
     }
@@ -81,8 +125,13 @@ export function AdminAuthGate({
     setError('');
     setBusy(true);
     try {
-      await signInWithGoogleForApp();
-      onNotify('success', 'Signed in with Google as Super Admin.');
+      const { user } = await signInWithGoogleForApp();
+      if (user.email?.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+        await signOutFirebaseUser();
+        setError(`Only ${SUPER_ADMIN_EMAIL} is authorized for Super Admin access.`);
+        return;
+      }
+      onNotify('success', 'Signed in with Google & connected Google Sheets.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Google sign-in failed.');
     } finally {
@@ -114,11 +163,13 @@ export function AdminAuthGate({
           </div>
 
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-[#111827] tracking-tight">Super Admin</h1>
+            <h1 className="text-2xl font-bold text-[#111827] tracking-tight">
+              {needsSetup ? 'Set Admin Password' : 'Super Admin'}
+            </h1>
             <p className="text-xs text-[#6B7280]">{SCHOOL_NAME}</p>
           </div>
 
-          <form onSubmit={handlePasswordSignIn} className="space-y-4">
+          <form onSubmit={handlePasswordSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-[#4B5563]">Username or Email</label>
               <input
@@ -131,14 +182,16 @@ export function AdminAuthGate({
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-[#4B5563]">Password</label>
+              <label className="block text-xs font-semibold text-[#4B5563]">
+                {needsSetup ? 'New Admin Password' : 'Password'}
+              </label>
               <div className="relative">
                 <input
                   type={showPwd ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Enter password"
+                  autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                  placeholder={needsSetup ? 'Create password (min 6 chars)' : 'Enter password'}
                   className="w-full h-12 pl-4 pr-11 rounded-2xl bg-[#FAF9F6] border border-black/[0.08] text-sm font-medium text-[#111827]"
                 />
                 <button
@@ -152,6 +205,22 @@ export function AdminAuthGate({
               </div>
             </div>
 
+            {needsSetup && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#4B5563]">
+                  Confirm Password
+                </label>
+                <input
+                  type={showPwd ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  placeholder="Re-enter password"
+                  className="w-full h-12 px-4 rounded-2xl bg-[#FAF9F6] border border-black/[0.08] text-sm font-medium text-[#111827]"
+                />
+              </div>
+            )}
+
             {error && (
               <p className="px-4 py-3 rounded-2xl bg-[#FFF1F2] text-[#BE123C] text-xs font-medium">
                 {error}
@@ -160,11 +229,17 @@ export function AdminAuthGate({
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || checkingStatus}
               className="w-full h-12 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-              <span>Sign In</span>
+              {busy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : needsSetup ? (
+                <KeyRound className="w-4 h-4" />
+              ) : (
+                <ShieldCheck className="w-4 h-4" />
+              )}
+              <span>{needsSetup ? 'Save Password & Sign In' : 'Sign In'}</span>
             </button>
           </form>
 

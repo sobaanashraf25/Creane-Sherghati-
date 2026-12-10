@@ -400,9 +400,13 @@ export function PrincipalOverviewTab({
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      void deleteHomework(hw.id);
-                      onNotify('info', 'Homework post removed.');
+                    onClick={async () => {
+                      try {
+                        await deleteHomework(hw.id);
+                        onNotify('info', 'Homework post removed.');
+                      } catch (err) {
+                        onNotify('error', err instanceof Error ? err.message : 'Unable to remove homework post.');
+                      }
                     }}
                     aria-label="Delete teacher homework"
                     className="p-1.5 rounded-lg text-[#9CA3AF] hover:text-[#E11D48] hover:bg-white shrink-0"

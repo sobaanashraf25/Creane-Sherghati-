@@ -62,15 +62,32 @@ export function AdminPrincipalSection({
   };
 
   const handleToggleActive = async (p: UserAccount) => {
-    await patchUserAccount(p.id, { active: !p.active });
-    onNotify('info', `${p.fullName} ${p.active ? 'deactivated' : 'activated'}.`);
+    try {
+      await patchUserAccount(p.id, { active: !p.active });
+      onNotify('info', `${p.fullName} ${p.active ? 'deactivated' : 'activated'}.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to update Principal status.');
+    }
   };
 
   const handleResetPin = async (p: UserAccount) => {
-    const nextPin = generatePin(6);
-    await patchUserAccount(p.id, { pinOrPassword: nextPin });
-    onOpenSlip({ ...p, pinOrPassword: nextPin });
-    onNotify('success', `PIN reset for ${p.fullName}.`);
+    try {
+      const nextPin = generatePin(6);
+      await patchUserAccount(p.id, { pinOrPassword: nextPin });
+      onOpenSlip({ ...p, pinOrPassword: nextPin });
+      onNotify('success', `PIN reset for ${p.fullName}.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to reset Principal PIN.');
+    }
+  };
+
+  const handleDelete = async (p: UserAccount) => {
+    try {
+      await deleteUserAccount(p.id);
+      onNotify('info', `Deleted Principal account ${p.fullName}.`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to delete Principal.');
+    }
   };
 
   return (
@@ -166,7 +183,7 @@ export function AdminPrincipalSection({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void deleteUserAccount(p.id)}
+                  onClick={() => void handleDelete(p)}
                   aria-label="Delete principal"
                   className="p-2 rounded-xl bg-[#FFF1F2] text-[#E11D48]"
                 >

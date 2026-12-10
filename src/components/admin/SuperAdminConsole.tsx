@@ -10,6 +10,10 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  logoutAdminSession,
+  subscribeAdminSession,
+} from '../../lib/apiClient';
+import {
   getDeviceId,
   getDeviceLabel,
   signOutFirebaseUser,
@@ -72,9 +76,16 @@ export function SuperAdminConsole({
   onBackToLogin: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
-  const isAuthorizedAdmin =
+  const [adminSessionToken, setAdminSessionToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeAdminSession(setAdminSessionToken);
+  }, []);
+
+  const isGoogleAdmin =
     Boolean(firebaseUser) &&
     firebaseUser?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+  const isAuthorizedAdmin = isGoogleAdmin || Boolean(adminSessionToken);
 
   const [tab, setTab] = useState<AdminTab>('STAFF');
   const [studentSubTab, setStudentSubTab] = useState<'DIRECTORY' | 'EXAMS'>('DIRECTORY');
@@ -97,7 +108,10 @@ export function SuperAdminConsole({
   const deviceId = getDeviceId();
 
   useEffect(() => {
-    if (!isAuthorizedAdmin) return;
+    if (!isGoogleAdmin) {
+      setSecurityLoaded(true);
+      return;
+    }
     const unsub = subscribeSecuritySettings(
       (data) => {
         setSecurity(data);
@@ -114,9 +128,10 @@ export function SuperAdminConsole({
       () => setSecurityLoaded(true)
     );
     return unsub;
-  }, [isAuthorizedAdmin, deviceId]);
+  }, [isGoogleAdmin, deviceId]);
 
   const deviceLockedElsewhere =
+    isGoogleAdmin &&
     securityLoaded &&
     Boolean(security?.sessionDeviceId) &&
     security?.sessionDeviceId !== deviceId;
@@ -156,11 +171,14 @@ export function SuperAdminConsole({
     { key: 'STAFF', label: 'Staff & Sections', icon: ShieldCheck },
     { key: 'STUDENTS', label: 'Students', icon: GraduationCap },
     { key: 'NOTICES_FEES', label: 'Notices & Fees', icon: Megaphone },
-    { key: 'SETTINGS', label: 'Sync & Logs', icon: Settings },
+    { key: 'SETTINGS', label: 'Settings & Sync', icon: Settings },
   ];
 
   const handleSignOut = async () => {
-    await signOutFirebaseUser();
+    await logoutAdminSession();
+    if (firebaseUser) {
+      await signOutFirebaseUser();
+    }
     onBackToLogin();
   };
 
@@ -304,6 +322,7 @@ export function SuperAdminConsole({
 
         {tab === 'SETTINGS' && (
           <AdminIntegrationsSection
+            isGoogleAdmin={isGoogleAdmin}
             classSections={classSections}
             teachers={teachers}
             students={students}

@@ -96,6 +96,20 @@ export function getSheetsAccessToken(): string | null {
   return cachedSheetsAccessToken;
 }
 
+export function clearSheetsAccessToken(): void {
+  cachedSheetsAccessToken = null;
+  notifyTokenListeners(null);
+}
+
+export async function getFirebaseAdminIdToken(): Promise<string | null> {
+  if (!auth.currentUser) return null;
+  try {
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
 export function initFirebaseAuthWatcher(cb: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, (user) => {
     if (!user) {
@@ -107,16 +121,34 @@ export function initFirebaseAuthWatcher(cb: (user: User | null) => void): () => 
 }
 
 export async function signInWithGoogleForApp(): Promise<{ user: User; accessToken: string }> {
-  const result = await signInWithPopup(auth, googleSheetsProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (!credential?.accessToken) {
-    throw new Error(
-      'Google did not return a Sheets access token. Please allow Google Sheets permission on the consent screen and try again.'
-    );
+  try {
+    const result = await signInWithPopup(auth, googleSheetsProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error(
+        'Google did not return a Sheets access token. Please allow Google Sheets permission on the consent screen and try again.'
+      );
+    }
+    cachedSheetsAccessToken = credential.accessToken;
+    notifyTokenListeners(cachedSheetsAccessToken);
+    return { user: result.user, accessToken: cachedSheetsAccessToken };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/popup-blocked') {
+      throw new Error(
+        'Sign-in popup was blocked by your browser. Please allow popups for this site and click Connect Google Sheets again.'
+      );
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Google sign-in popup was closed before completing. Please try again.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        'This domain is not authorized in Firebase Auth. Open the app from the AI Studio preview URL or add this domain in Firebase Console.'
+      );
+    }
+    throw err;
   }
-  cachedSheetsAccessToken = credential.accessToken;
-  notifyTokenListeners(cachedSheetsAccessToken);
-  return { user: result.user, accessToken: cachedSheetsAccessToken };
 }
 
 export function resolveAdminEmailFromUsername(usernameOrEmail: string): string {

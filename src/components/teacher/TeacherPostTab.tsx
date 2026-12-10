@@ -283,7 +283,14 @@ export function TeacherPostTab({
                     </div>
                     <button
                       type="button"
-                      onClick={() => void deleteHomework(hw.id)}
+                      onClick={async () => {
+                        try {
+                          await deleteHomework(hw.id);
+                          onNotify('info', 'Homework deleted.');
+                        } catch (err) {
+                          onNotify('error', err instanceof Error ? err.message : 'Unable to delete homework.');
+                        }
+                      }}
                       aria-label="Delete homework"
                       className="p-2 rounded-xl text-[#9CA3AF] hover:text-[#E11D48] hover:bg-[#FFF1F2]"
                     >
@@ -384,7 +391,14 @@ export function TeacherPostTab({
                     </div>
                     <button
                       type="button"
-                      onClick={() => void deleteNotice(n.id)}
+                      onClick={async () => {
+                        try {
+                          await deleteNotice(n.id);
+                          onNotify('info', 'Notice deleted.');
+                        } catch (err) {
+                          onNotify('error', err instanceof Error ? err.message : 'Unable to delete notice.');
+                        }
+                      }}
                       aria-label="Delete notice"
                       className="p-2 rounded-xl text-[#9CA3AF] hover:text-[#E11D48] hover:bg-[#FFF1F2]"
                     >
